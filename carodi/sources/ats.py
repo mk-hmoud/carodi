@@ -92,7 +92,9 @@ class Greenhouse(MultiSource):
                 source=f"{self.name}:{board}",
                 kind=guess_kind(job["title"]),
                 title=job["title"],
-                org=board.replace("-", " ").title(),
+                # The board token runs words together ("scaleai"), which the sponsor
+                # register cannot match.
+                org=(job.get("company_name") or board.replace("-", " ").title()).strip(),
                 url=job["absolute_url"],
                 location_raw=location,
                 remote=guess_remote(location),

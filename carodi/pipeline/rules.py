@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from carodi.models import Kind, Opportunity, Remote
 from carodi.pipeline import language
@@ -55,6 +55,15 @@ def country_codes(values: list, field: str) -> set[str]:
             )
         codes.add(str(value).upper())
     return codes
+
+
+#: Fewer days than this is not enough to write an application.
+_MIN_DAYS_LEFT = 3
+
+_FUNDED = re.compile(
+    r"funded|stipend|scholarship|bursary|\bpaid\b|prize|tuition|\bgrants?\b|\bwin\b|allowance"
+    r"|travel (?:costs|support)|[$€£]\s?\d", re.IGNORECASE
+)
 
 
 def country_weights(mapping: dict | None, field: str) -> dict[str, float]:
@@ -101,6 +110,13 @@ class Rules:
         self.exclude_phrases = hard.get("exclude_phrases", [])
         self.exclude_titles = hard.get("exclude_titles", [])
         self.max_age_days = hard.get("max_age_days", 45)
+
+        calls = profile.get("open_calls", {})
+        self.call_not_openings = calls.get("not_openings", [])
+        self.call_other_level = calls.get("other_level", [])
+        self.call_other_nationality = calls.get("other_nationality", [])
+        self.call_fields = calls.get("fields", [])
+        self.call_threshold = float(calls.get("threshold", 5))
 
         kw = profile.get("keywords", {})
         self.must_any = kw.get("must_any", [])
@@ -177,8 +193,16 @@ class Rules:
         # Export-control boilerplate names citizens and permanent residents in
         # the London and Berlin postings of every US company, so these phrases
         # only disqualify a role that is in the US.
-        if opp.countries == ["US"] and (hit := find_phrase(hay, self.exclude_phrases_us)):
+        if opp.countries == ["US"] and not opp.is_open_call and (hit := find_phrase(hay, self.exclude_phrases_us)):
             return f"excluded phrase ({hit})"
+
+        if opp.is_open_call:
+            # A programme abroad pays for you to come, so country does not decide.
+            if opp.deadline and opp.deadline < date.today():
+                return "deadline passed"
+            if hit := find_phrase(title, self.call_not_openings):
+                return f"an article, not an opening ({hit})"
+            return None
 
         if opp.kind is Kind.PHD and self.phd_fields:
             # Substring, not whole word: Swedish and German compound freely.
@@ -245,7 +269,31 @@ class Rules:
         return (best or 0.0), where
 
 
+    def _score_open_call(self, opp: Opportunity) -> tuple[float, list[str]]:
+        parts: list[tuple[float, str]] = []
+        title = normalize_text(opp.title)
+        if opp.kind is Kind.HACKATHON:
+            parts.append((5, "hackathon"))
+            if int(opp.enrichment.get("prize_amount") or 0) >= 10_000:
+                parts.append((2, "large prize"))
+        elif hit := find_phrase(title, self.call_fields):
+            parts.append((6, f"your field ({hit})"))
+        elif hit := find_phrase(opp.description.casefold()[:3000], self.call_fields):
+            parts.append((2, f"mentions your field ({hit})"))
+        if "fully funded" in opp.haystack():
+            parts.append((3, "fully funded"))
+            opp.enrichment["fully_funded"] = True  # the card has no description to look in
+        if opp.kind is Kind.SCHOLARSHIP or opp.kind is Kind.PHD:
+            parts.append((2, str(opp.kind)))
+        if self.targets & set(opp.countries):
+            parts.append((2, "target country"))
+        if opp.deadline:
+            parts.append((2, "has deadline"))
+        return sum(p for p, _ in parts), [f"+{p:g} {why}" for p, why in parts]
+
     def score(self, opp: Opportunity) -> tuple[float, list[str]]:
+        if opp.is_open_call:
+            return self._score_open_call(opp)
         hay = opp.haystack()
         score = 0.0
         reasons: list[str] = []
@@ -378,6 +426,11 @@ class Rules:
         facts = opp.enrichment.get("llm")
         facts = facts if isinstance(facts, dict) else {}
 
+        if opp.is_open_call:
+            return self._hold_open_call(opp)
+        if place := opp.enrichment.get("unknown_place"):
+            return f"unclear where it is ({place})"
+
         text = f"{opp.title}. {opp.description}"
         if needs := language.missing(text, facts.get("required_languages"), self.languages):
             return f"needs {', '.join(needs)}"
@@ -392,11 +445,29 @@ class Rules:
 
         # The title settles the level for these, so a missing or doubtful
         # reading of the body does not count against them.
+        if opp.enrichment.get("early_career"):
+            return None
         if opp.kind in (Kind.INTERNSHIP, Kind.PHD) or _EARLY_CAREER.search(opp.title):
             return None
         if facts:
             return None if facts.get("is_entry_level") else "not entry level"
         return "not read yet" if expect_facts else None
+
+    def _hold_open_call(self, opp: Opportunity) -> str | None:
+        if opp.deadline and (opp.deadline - date.today()).days < _MIN_DAYS_LEFT:
+            return "closes too soon"
+        title = normalize_text(opp.title)
+        if hit := find_phrase(title, self.call_other_nationality):
+            return f"looks limited to others ({hit})"
+        if hit := find_phrase(title, self.call_other_level):
+            return f"not your level ({hit})"
+        if opp.kind is Kind.HACKATHON:
+            if opp.remote is not Remote.REMOTE and not self.targets & set(opp.countries):
+                return "in person, not in a target country"
+            return None if opp.enrichment.get("prize") else "no cash prize"
+        if not _FUNDED.search(f"{opp.title} {opp.description}"):
+            return "doesn't say it is funded"
+        return None
 
     def evaluate(self, opp: Opportunity, enrich: Callable | None = None) -> Verdict:
         if reason := self.reject(opp):
@@ -405,7 +476,8 @@ class Rules:
         # Hard eligibility is settled above; only now is it worth paying to read
         # the posting. Placing the hook here is what enforces the invariant that
         # the LLM can enrich the survivors but never revisit a rejection.
-        if enrich is not None:
+        # Open calls are judged without it: its questions are about jobs.
+        if enrich is not None and not opp.is_open_call:
             enrich(opp)
 
         score, reasons = self.score(opp)
@@ -415,10 +487,11 @@ class Rules:
         if opp.curated:
             return Verdict(passed=True, score=score, reasons=reasons)
 
-        if score < self.threshold:
+        threshold = self.call_threshold if opp.is_open_call else self.threshold
+        if score < threshold:
             return Verdict(
                 passed=False, score=score, reasons=reasons,
-                rejected_by=f"score {score:g} below threshold {self.threshold:g}",
+                rejected_by=f"score {score:g} below threshold {threshold:g}",
             )
         held = self.hold(opp, expect_facts=enrich is not None)
         return Verdict(passed=True, score=score, reasons=reasons, held=held)

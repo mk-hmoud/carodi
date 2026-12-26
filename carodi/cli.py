@@ -72,9 +72,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         if args.dry_run:
             curated = [o for o in result.new if o.curated]
             rest = [o for o in result.new if not o.curated and not o.held]
-            items = curated + select_picks(rest, limit)
+            items = curated + select_picks(rest, limit, config.extras_limit)
         else:
-            items = store.undelivered(limit)
+            items = store.undelivered(limit, config.extras_limit)
         # Finished before delivery: the sweep's numbers matter most on the day
         # Telegram is down.
         if run_id is not None:

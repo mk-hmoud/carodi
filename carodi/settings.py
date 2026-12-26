@@ -24,6 +24,8 @@ KIND_GROUPS: dict[str, tuple[str, tuple[Kind, ...]]] = {
     "internship": ("Internships", (Kind.INTERNSHIP,)),
     "phd": ("PhDs", (Kind.PHD,)),
     "scholarship": ("Scholarships", (Kind.SCHOLARSHIP, Kind.FELLOWSHIP)),
+    "hackathon": ("Hackathons", (Kind.HACKATHON,)),
+    "program": ("Programmes", (Kind.PROGRAM,)),
 }
 
 

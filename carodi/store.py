@@ -108,6 +108,14 @@ CREATE TABLE IF NOT EXISTS ats_probes (
 );
 CREATE INDEX IF NOT EXISTS idx_probe_found ON ats_probes(found, confidence);
 
+-- Full text of postings whose source lists only titles, so that each is
+-- downloaded once rather than every morning it stays open.
+CREATE TABLE IF NOT EXISTS postings (
+    url      TEXT PRIMARY KEY,
+    text     TEXT NOT NULL,
+    read_at  TEXT NOT NULL
+);
+
 -- What you changed from Telegram, layered over the config files.
 CREATE TABLE IF NOT EXISTS settings (
     key        TEXT PRIMARY KEY,
@@ -149,16 +157,30 @@ MIGRATIONS: tuple[tuple[str, str, str], ...] = (
 #: one day, so a single failed fetch does not empty the list.
 LIVE_DAYS = 2
 
+#: Blogs announce something once and push it off their feed within days, while it
+#: stays open for weeks. These go by their deadline, or by this when none is known.
+OPEN_CALL_DAYS = 14
+
+_LIVE = (
+    "(last_seen >= :live OR (json_extract(enrichment, '$.open_call') "
+    "AND (deadline IS NOT NULL OR last_seen >= :live_call)))"
+)
+
 #: Eligible, judged worth applying to, still open, and not decided on.
 _OPEN_PICK = (
     "tier = 'pick' AND curated = 0 AND status IN ('new', 'notified') "
-    "AND last_seen >= :live AND (deadline IS NULL OR deadline >= :today)"
+    f"AND {_LIVE} AND (deadline IS NULL OR deadline >= :today)"
 )
 
 
 def _window() -> dict[str, str]:
     live = datetime.now() - timedelta(days=LIVE_DAYS)
-    return {"live": live.isoformat(timespec="seconds"), "today": date.today().isoformat()}
+    call = datetime.now() - timedelta(days=OPEN_CALL_DAYS)
+    return {
+        "live": live.isoformat(timespec="seconds"),
+        "live_call": call.isoformat(timespec="seconds"),
+        "today": date.today().isoformat(),
+    }
 
 
 class Store:
@@ -288,7 +310,7 @@ class Store:
 
     # -- reading --------------------------------------------------------------
 
-    def undelivered(self, limit: int = 5) -> list[Opportunity]:
+    def undelivered(self, limit: int = 5, extras: int = 2) -> list[Opportunity]:
         """Every pending deadline alert, then the best `limit` picks not yet sent.
 
         Built from the store rather than from "what this run found", so a run
@@ -299,13 +321,14 @@ class Store:
         window = _window()
         alerts = self.conn.execute(
             "SELECT * FROM opportunities WHERE curated = 1 AND tier = 'pick' "
-            "AND notified_at IS NULL AND (deadline IS NULL OR deadline >= :today) ORDER BY deadline", window,
+            "AND notified_at IS NULL AND (deadline IS NULL OR deadline >= :today) "
+            "ORDER BY deadline", window,
         ).fetchall()
         rows = self.conn.execute(
             f"SELECT * FROM opportunities WHERE {_OPEN_PICK} AND picked_at IS NULL "
             "ORDER BY score DESC, first_seen DESC", window,
         ).fetchall()
-        picks = select_picks([to_opportunity(r) for r in rows], limit)
+        picks = select_picks([to_opportunity(r) for r in rows], limit, extras)
         return [to_opportunity(r) for r in alerts] + picks
 
     def get(self, fingerprint: str) -> Opportunity | None:
@@ -313,6 +336,29 @@ class Store:
             "SELECT * FROM opportunities WHERE fingerprint = ?", (fingerprint,)
         ).fetchone()
         return to_opportunity(row) if row else None
+
+    def posting_text(self, url: str) -> str:
+        row = self.conn.execute("SELECT text FROM postings WHERE url = ?", (url,)).fetchone()
+        return row["text"] if row else ""
+
+    def save_postings(self, texts: dict[str, str]) -> None:
+        now = datetime.now()
+        old = (now - timedelta(days=60)).isoformat(timespec="seconds")
+        self.conn.execute("DELETE FROM postings WHERE read_at < ?", (old,))
+        self.conn.executemany(
+            "INSERT OR REPLACE INTO postings VALUES (?, ?, ?)",
+            [(url, text, now.isoformat(timespec="seconds")) for url, text in texts.items()],
+        )
+        self.conn.commit()
+
+    def open_calls(self, days: int = 150) -> list[tuple[str, str]]:
+        """(fingerprint, title) of known calls, to spot one on a second blog."""
+        since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+        rows = self.conn.execute(
+            "SELECT fingerprint, title FROM opportunities "
+            "WHERE json_extract(enrichment, '$.open_call') AND last_seen >= ?", (since,)
+        )
+        return [(r["fingerprint"], r["title"]) for r in rows]
 
     def undecided(self, limit: int = 50) -> list[Opportunity]:
         """Open picks you have not decided on, whether or not they were sent."""
@@ -330,7 +376,8 @@ class Store:
     def held(self, limit: int = 10) -> list[Opportunity]:
         """Open roles kept out of the digest, best first, with their reasons."""
         return self._list(
-            "tier = 'held' AND status IN ('new', 'notified') AND last_seen >= :live", limit
+            f"tier = 'held' AND status IN ('new', 'notified') AND {_LIVE} "
+            "AND (deadline IS NULL OR deadline >= :today)", limit
         )
 
     def _list(self, where: str, limit: int) -> list[Opportunity]:

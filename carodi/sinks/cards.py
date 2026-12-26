@@ -22,7 +22,8 @@ CB_UNDO = "u"
 CB_PICKS = "picks"
 CB_SHOW_SAVED = "saved"
 
-ICONS = {Kind.INTERNSHIP: "🧪", Kind.PHD: "🔬", Kind.JOB: "💼"}
+ICONS = {Kind.INTERNSHIP: "🧪", Kind.PHD: "🔬", Kind.JOB: "💼",
+         Kind.HACKATHON: "🏆", Kind.PROGRAM: "🌍"}
 DONE = {"applied": "✅ Applied", "saved": "⭐ Saved", "skipped": "👎 Not for me"}
 REASONS = {
     "senior": "Too senior",
@@ -52,6 +53,17 @@ def evidence(opp: Opportunity) -> tuple[list[str], list[str]]:
     facts = opp.enrichment.get("llm")
     facts = facts if isinstance(facts, dict) else {}
     good, check = [], []
+
+    if opp.is_open_call:
+        if prize := opp.enrichment.get("prize"):
+            good.append(f"{prize} in prizes")
+        if opp.enrichment.get("fully_funded"):
+            good.append("fully funded")
+        if not opp.deadline:
+            check.append("no deadline found, check the page")
+        if opp.kind is not Kind.HACKATHON:
+            check.append("check you are eligible")
+        return good, check
 
     if facts.get("sponsorship") == "offered":
         good.append("offers visa or relocation support")

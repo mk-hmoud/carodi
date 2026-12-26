@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, ClassVar
 
 import httpx
@@ -81,18 +82,31 @@ class MultiSource(Source):
     """A source that fans out over a list of targets (e.g. many ATS boards).
 
     One failing board must not take out the other forty, so failures are logged
-    and skipped rather than raised.
+    and skipped rather than raised. Targets are read a few at a time, since
+    nearly all of the time goes on waiting for someone's server.
     """
+
+    workers: ClassVar[int] = 8
 
     def fetch(self) -> Iterator[Opportunity]:
         #: Read by the runner, so a dead board is named in the digest.
         self.failures: list[str] = []
-        for target in self.targets():
+
+        def attempt(target: str) -> tuple[str, list[Opportunity], Exception | None]:
+            found: list[Opportunity] = []
             try:
-                yield from self.fetch_one(target)
+                for opp in self.fetch_one(target):
+                    found.append(opp)
             except Exception as exc:  # noqa: BLE001 - deliberate per-target isolation
-                log.warning("%s: target %r failed: %s", self.name, target, exc)
-                self.failures.append(str(target))
+                return target, found, exc
+            return target, found, None
+
+        with ThreadPoolExecutor(self.workers) as pool:
+            for target, found, exc in pool.map(attempt, self.targets()):
+                yield from found  # including what arrived before a failure
+                if exc is not None:
+                    log.warning("%s: target %r failed: %s", self.name, target, exc)
+                    self.failures.append(str(target))
 
     @abstractmethod
     def targets(self) -> Iterable[str]: ...

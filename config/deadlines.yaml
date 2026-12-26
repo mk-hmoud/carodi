@@ -172,6 +172,70 @@
     either 1 February or 1 May. This entry uses the earlier; check your chosen
     university. Non-EEA students only, which you are.
 
+- name: CERN openlab Summer Student Programme
+  url: https://careers.cern/jobs/cern-openlab-summer-student-programme-2027/
+  deadline: 2027-01-21
+  kind: internship
+  org: CERN
+  countries: [CH]
+  tags: [internship, paid, computing, verified-2026-12-26]
+  notes: >
+    23:59 Geneva time. Nine weeks from June in Geneva on a computing project.
+    For bachelor's and master's students who have completed at least six
+    semesters, not PhD candidates. CERN's page mentions possible recruitment
+    of non-member-state nationals, unlike its graduate posts, which are closed
+    to them. You must still be a student: check that against your graduation
+    date.
+
+- name: Stipendium Hungaricum (Hungary)
+  url: https://stipendiumhungaricum.hu/apply/
+  deadline: 2027-02-01
+  kind: scholarship
+  org: Tempus Public Foundation
+  countries: [HU]
+  tags: [masters, phd, fully-funded, verified-2026-12-26]
+  notes: >
+    Extended from 15 January to 1 February 2027. The site is down for
+    maintenance from 23 December to 4 January. Jordan is a sending partner,
+    and you also have to be nominated there: check the Jordanian ministry's
+    own, possibly earlier, deadline. PhD applicants need a supervisor's
+    statement.
+
+- name: Türkiye Bursları (Türkiye Scholarships)
+  url: https://www.turkiyeburslari.gov.tr/
+  deadline: 2027-02-20
+  kind: scholarship
+  org: YTB
+  countries: [TR]
+  tags: [masters, phd, fully-funded, verify-date]
+  notes: >
+    Opens around 10 January. The dates are last cycle's and those given by
+    several guides, not yet confirmed on the official site.
+
+- name: Outreachy internships (May cohort), initial application
+  url: https://www.outreachy.org/apply/
+  deadline: 2027-02-13
+  kind: internship
+  org: Outreachy
+  countries: []
+  tags: [remote, paid, open-source, verify-date]
+  notes: >
+    Paid, remote, open to people facing under-representation in tech. The
+    window is one week. In 2026 it was 6 to 13 February; the 2027 dates are not
+    published yet.
+
+- name: Google Summer of Code, contributor applications
+  url: https://summerofcode.withgoogle.com/
+  deadline: 2027-03-30
+  kind: program
+  org: Google
+  countries: []
+  tags: [remote, paid, open-source, verified-2026-12-26]
+  notes: >
+    15 to 30 March 2027, 18:00 UTC. Accepted organisations are announced in
+    February. Contacting one early, with a first contribution, is what gets
+    proposals accepted.
+
 # ---------------------------------------------------------------------------
 # LATER / ROLLING
 # ---------------------------------------------------------------------------

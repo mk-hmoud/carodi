@@ -11,7 +11,22 @@ from carodi.models import Opportunity
 MAX_PER_ORG = 2
 
 
-def select_picks(items: Iterable[Opportunity], limit: int) -> list[Opportunity]:
+def select_picks(
+    items: Iterable[Opportunity], limit: int, extras: int = 0
+) -> list[Opportunity]:
+    """The best `limit` jobs, internships and PhDs, then the best `extras` others.
+
+    Counted apart so that neither can crowd the other out: a hackathon is not a
+    substitute for a job, nor worth losing one for.
+    """
+    items = list(items)
+    return (
+        _best([o for o in items if not o.is_open_call], limit)
+        + _best([o for o in items if o.is_open_call], extras)
+    )
+
+
+def _best(items: list[Opportunity], limit: int) -> list[Opportunity]:
     """The best `limit` items, with each kind you are after represented.
 
     The top job, top internship and top PhD each get a place first, because

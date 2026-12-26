@@ -58,5 +58,10 @@ class Config:
         return self.settings.get("db_path", "data/carodi.db")
 
     @property
+    def extras_limit(self) -> int:
+        """Scholarships, programmes and hackathons per day, on top of the picks."""
+        return int(self.settings.get("extras_limit", 2))
+
+    @property
     def digest_limit(self) -> int:
         return int(self.settings.get("digest_limit", 5))

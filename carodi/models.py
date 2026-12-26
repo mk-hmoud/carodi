@@ -21,6 +21,8 @@ class Kind(StrEnum):
     SCHOLARSHIP = "scholarship"
     FELLOWSHIP = "fellowship"
     PHD = "phd"
+    HACKATHON = "hackathon"
+    PROGRAM = "program"  # exchanges, competitions, summits, mentorships
 
 
 class Remote(StrEnum):
@@ -104,6 +106,11 @@ class Opportunity(BaseModel):
         """
         basis = f"{org_key(self.org)}|{slug(self.title)}|{slug(self.location_raw)}"
         return hashlib.sha256(basis.encode()).hexdigest()[:16]
+
+    @property
+    def is_open_call(self) -> bool:
+        """Something to apply to that is not a job. Set by the source."""
+        return bool(self.enrichment.get("open_call"))
 
     @property
     def org_key(self) -> str:

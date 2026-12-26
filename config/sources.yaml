@@ -4,6 +4,9 @@ settings:
   # digest sends what is worth applying to and does not pad.
   digest_limit: 5
 
+  # Scholarships, programmes and hackathons per day, on top of the picks.
+  extras_limit: 2
+
   # Reads job descriptions and extracts structured facts the regexes get wrong:
   # whether sponsorship is genuinely offered or denied, real years-of-experience
   # requirements, and whether a "remote" role is secretly geo-restricted.
@@ -85,11 +88,10 @@ sources:
       name: calendar
       file: config/deadlines.yaml
       alerts: [120, 90, 60, 30, 14, 7, 3, 1]
-      # Days of catch-up after a threshold passes, so a missed run (VPS down,
-      # a failed digest) still delivers the alert instead of losing it. The
-      # alert title carries the threshold rather than the exact days left, so
-      # the extra days dedupe to one notification.
-      window: 3
+      # How many days late an alert may still go out. Wide, so that a missed run
+      # or an entry added between two alerts is announced at the next run rather
+      # than at the next threshold. Each alert is still sent only once.
+      window: 30
 
   # -- ATS boards ---------------------------------------------------------
   # The highest-signal source available. Add companies you would actually
@@ -152,6 +154,86 @@ sources:
         - zetaglobal
         - zoominfo
         - zscaler
+        # Added 2026-12-26: hiring engineers in Europe on that day.
+        - addepar1
+        - adyen
+        - aisi
+        - akunacapital
+        - algolia
+        - alphafmcroles
+        - anaplan
+        - artefact
+        - blenheimchalcot
+        - blockchain
+        - btig27
+        - cambridgeconsultantslimited
+        - canonical
+        - capitalontap
+        - capstoneinvestmentadvisors
+        - carbonchain
+        - celonis
+        - coinbase
+        - dataiku
+        - discord
+        - drweng
+        - dvtrading
+        - dymonasiacapitalsingaporepteltd
+        - earlycareers-px
+        - ebury
+        - elastic
+        - elwoodtechnologies
+        - financialtimes33
+        - fiveringsllc
+        - focalsystems
+        - fosphamarketing
+        - glencoreuk
+        - graphcore
+        - gravitonresearchcapital
+        - gsacapital
+        - harborglobal
+        - headlandstechnologiesllc
+        - heygen
+        - hootsuite
+        - horizontradingsolutions
+        - hudl
+        - imc
+        - instalilyai
+        - intercom
+        - intersystems
+        - isam
+        - isaraerospace
+        - janestreet
+        - jumptrading
+        - mangroup
+        - mavensecuritiesholdingltd
+        - mirakl
+        - mongodb
+        - mw-tech-grad
+        - netcraft
+        - phaidra
+        - pinterest
+        - point72
+        - proton
+        - quberesearchandtechnologies
+        - reddit
+        - scaleai
+        - schonfeld
+        - squarepointcapital
+        - synack
+        - thgingenuity
+        - thinkcellsoftware
+        - thirdbridge
+        - tide
+        - towerresearchcapital
+        - traderepublicbank
+        - triplepointllp
+        - twilio
+        - wheely
+        - winton
+        - wolt
+        - wpp
+        - xantium
+        - xtxmarketstechnologies
 
   - type: lever
     enabled: true
@@ -160,6 +242,18 @@ sources:
       boards:
         - pigment
         - trendyol
+        # Added 2026-12-26: hiring engineers in Europe on that day.
+        - finn
+        - intropic
+        - kpler
+        - mytos
+        - octoenergy
+        - palantir
+        - swissborg
+        - veeva
+        - wintermute-trading
+        - woven-by-toyota
+        - zopa
 
   # Ashby and Lever do not declare a company name, so `discover` could not
   # auto-verify these -- each was confirmed by eye against the register match
@@ -188,6 +282,95 @@ sources:
         - sosafe
         - cuspai
         - aptura
+        # Added 2026-12-26: hiring engineers in Europe on that day.
+        - 9fin
+        - Abound
+        - alan
+        - algo1
+        - ami
+        - ariesglobal
+        - arq
+        - basecamp-research
+        - blp-digital
+        - camunda
+        - checkout.com
+        - circuithub
+        - claimsorted
+        - cloudscaler
+        - cohere
+        - cow-dao
+        - deepl
+        - dryft
+        - dust
+        - ema
+        - encord
+        - faculty
+        - fanvue.com
+        - fractile
+        - freetrade
+        - frontier-health
+        - genesis
+        - granola
+        - hcompany
+        - humanoid
+        - hyperexponential
+        - iambic-therapeutics
+        - incident
+        - isembard
+        - kaluza
+        - keyrock
+        - legora
+        - light-inc
+        - lovable
+        - loveholidays
+        - melotech
+        - meticulous
+        - mistral.ai
+        - modal
+        - multiverse
+        - n8n
+        - neko-health
+        - niantic-spatial
+        - notion
+        - olix
+        - outpostnow
+        - pennylane
+        - perplexity
+        - photoroom
+        - plaid
+        - plain
+        - poolside
+        - pragmatike
+        - prosper-ai
+        - quantcast
+        - quantexa
+        - quantum
+        - redlygames
+        - relationrx
+        - relay
+        - remanence
+        - replit
+        - resonance
+        - sampura
+        - sierra
+        - smarkets
+        - sophos
+        - spaice-tech
+        - spaitial
+        - stratos
+        - supabase
+        - Talos-Trading
+        - tldraw
+        - tracebit
+        - tradinghub
+        - trainline
+        - twin-so
+        - vega
+        - voleon
+        - wayve
+        - xyz-reality
+        - zeit-ai
+        - zilch
 
   # -- open job APIs ------------------------------------------------------
   - type: json_board
@@ -271,7 +454,8 @@ sources:
         - software engineer internship
         - développeur logiciel
         - PhD computer science
-      countries: ["DE", "NL", "SE", "IE", "DK", "FI", "AT", "BE", "FR", "LU", "PT", "ES", "PL", "CZ"]
+      countries: ["DE", "NL", "SE", "IE", "DK", "FI", "AT", "BE", "FR", "LU", "PT", "ES", "PL", "CZ",
+                  "NO", "CH", "IT", "EE"]
       pages: 2
       per_page: 50
 
@@ -325,3 +509,295 @@ sources:
     params:
       name: hn
       limit: 400
+
+  # -- more hiring systems (added 2026-12-26) -----------------------------
+  # Large employers. The site never names the company, so it is given here, as
+  # it appears on the sponsor registers.
+  - type: workday
+    enabled: true
+    params:
+      name: workday
+      queries: [software intern, graduate software engineer]
+      pages: 2
+      boards:
+        ag.wd3/Airbus: Airbus
+        analogdevices.wd1/External: Analog Devices
+        asml.wd3/ASMLEXT1: ASML
+        astrazeneca.wd3/Careers: AstraZeneca
+        autodesk.wd1/Ext: Autodesk
+        aveva.wd3/AVEVA_careers: AVEVA
+        barclays.wd3/External_Career_Site_Barclays: Barclays
+        blackrock.wd1/BlackRock_Professional: BlackRock
+        bpinternational.wd3/bpEarlyCareers: BP
+        broadcom.wd1/External_Career: Broadcom
+        cadence.wd1/External_Careers: Cadence Design Systems
+        cisco.wd5/Cisco_Careers: Cisco
+        citi.wd5/2: Citi
+        clearwateranalytics.wd1/Clearwater_Analytics_Careers: Clearwater Analytics
+        criteo.wd3/Criteo_Career_Site: Criteo
+        crowdstrike.wd5/crowdstrikecareers: CrowdStrike
+        db.wd3/DBWebsite: Deutsche Bank
+        equinix.wd1/External: Equinix
+        expedia.wd108/search: Expedia
+        globalfoundries.wd1/External: GlobalFoundries
+        gresearch.wd103/G-Research: G-Research
+        gsk.wd5/GSKCareers: GSK
+        hitachi.wd1/hitachi: Hitachi
+        hp.wd5/externalcareersite: HP
+        hpe.wd5/jobsathpe: Hewlett Packard Enterprise
+        ing.wd3/ICSGBLCOR: ING
+        intel.wd1/External: Intel
+        jj.wd5/JJ: Johnson & Johnson
+        kainos.wd3/kainos: Kainos
+        kone.wd3/Careers: KONE
+        lbg.wd3/LBG_Careers: Lloyds Banking Group
+        lbg.wd3/Undergraduate_careers: Lloyds Banking Group
+        logitech.wd5/Logitech: Logitech
+        lseg.wd3/Careers: London Stock Exchange Group
+        lseg.wd3/Graduate_Careers: London Stock Exchange Group
+        maersk.wd3/Maersk_Careers: Maersk
+        marvell.wd1/MarvellCareers: Marvell
+        mastercard.wd1/CorporateCareers: Mastercard
+        micron.wd1/External: Micron
+        mmc.wd1/MMC: Marsh McLennan
+        motorolasolutions.wd5/Careers: Motorola Solutions
+        novartis.wd3/Novartis_Careers: Novartis
+        nvidia.wd5/NVIDIAExternalCareerSite: NVIDIA
+        paypal.wd1/jobs: PayPal
+        philips.wd3/jobs-and-careers: Philips
+        rbc.wd3/rbcglobal1: Royal Bank of Canada
+        rbs.wd3/rbs: NatWest
+        redhat.wd5/jobs: Red Hat
+        relx.wd3/relx: RELX
+        roche.wd3/roche-ext: Roche
+        salesforce.wd12/External_Career_Site: Salesforce
+        sanofi.wd3/SanofiCareers: Sanofi
+        sec.wd3/Samsung_Careers: Samsung
+        semtech.wd1/SemtechCareers: Semtech
+        shell.wd3/ShellCareers: Shell
+        snapchat.wd1/snap: Snap
+        sonyglobal.wd1/SonyGlobalCareers: Sony
+        thales.wd3/Careers: Thales
+        thomsonreuters.wd5/External_Career_Site: Thomson Reuters
+        visa.wd5/Visa: Visa
+        visa.wd5/Visa_Early_Careers: Visa
+        workday.wd5/Workday: Workday
+
+  # CERN is here on purpose as an absence: its staff and graduate posts require
+  # the nationality of a member state. Its open summer programme is in
+  # deadlines.yaml.
+  - type: smartrecruiters
+    enabled: true
+    params:
+      name: smartrecruiters
+      queries: [software, graduate engineer]
+      pages: 1
+      boards:
+        - AJBell1
+        - ASOS
+        - ASSYSTEM
+        - BoschGroup
+        - DataIntellect
+        - DeliveryHero
+        - Devoteam
+        - EDF-UK
+        - Endava
+        - Entain
+        - Eurofins
+        - Experian
+        - Flywire1
+        - GDMSI
+        - NBCUniversal3
+        - NECSWS
+        - Netcompany1
+        - Nexthink
+        - NielsenIQ
+        - PAConsulting
+        - RadiusLimited
+        - RenesasElectronics
+        - Shawbrook
+        - Sixt
+        - SmithsGroup2
+        - SopraSteria1
+        - Sportradar
+        - Talan
+        - Tomra
+        - TTP1
+        - Ubisoft2
+        - Version1
+        - WilliamsRacing
+
+  - type: workable
+    enabled: true
+    params:
+      name: workable
+      boards:
+        - aegiq
+        - capula-investment-management-ltd
+        - civica-uk-ltd-1
+        - cloudfactory
+        - commonai
+        - european-dynamics
+        - fasanara
+        - fifty-five
+        - flexion-robotics
+        - focusrite
+        - g-20-advisors-ag
+        - grayce
+        - helical
+        - huggingface
+        - indra-uk
+        - informed-solutions
+        - javelin-global-commodities
+        - legatics
+        - longshot-systems-ltd
+        - luminance-1
+        - nology
+        - nu-quantum
+        - onyx-capital-group
+        - openworks-engineering
+        - optimile
+        - oxford-quantum-circuits-8
+        - phoenix-software
+        - prevail
+        - reasonable
+        - rebellion
+        - ripjar
+        - solirius-consulting-1
+        - starling-bank
+        - sword-group
+        - thorlabs
+        - ubds
+        - validus-risk-management
+        - zaizi
+
+  - type: recruitee
+    enabled: true
+    params:
+      name: recruitee
+      boards: [bunq, channable, studytube, vandebron]
+
+  - type: personio
+    enabled: true
+    params:
+      name: personio
+      boards:
+        blickfeld: Blickfeld
+        franka-robotics: Franka Robotics
+        magazino: Magazino
+        personio: Personio
+        proglove: ProGlove
+        twaice: TWAICE
+        wandelbots: Wandelbots
+
+  - type: teamtailor
+    enabled: true
+    params:
+      name: teamtailor
+      boards:
+        anyfin: Anyfin
+        detectify: Detectify
+        flower: Flower
+        funnel: Funnel
+        oneflow: Oneflow
+        quinyx: Quinyx
+        storytel: Storytel
+        tibber: Tibber
+
+  - type: amazon
+    enabled: true
+    params:
+      name: amazon
+      queries: [software intern, graduate software engineer, software development engineer 2027]
+
+  # -- graduate and internship lists --------------------------------------
+  # Maintained all day by Simplify and its community. Jobs in the US are left
+  # out; see the source for why.
+  - type: simplify
+    enabled: true
+    params:
+      name: simplify-graduate
+      url: https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json
+
+  - type: simplify
+    enabled: true
+    params:
+      name: simplify-intern
+      url: https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json
+
+  # -- national developer boards ------------------------------------------
+  - type: rss
+    enabled: true
+    params:
+      name: swissdevjobs
+      url: https://swissdevjobs.ch/rss
+      org_last: true
+      separator: " @ "
+      countries: ["CH"]
+
+  - type: rss
+    enabled: true
+    params:
+      name: germantechjobs
+      url: https://germantechjobs.de/rss
+      org_last: true
+      separator: " @ "
+      countries: ["DE"]
+
+  - type: rss
+    enabled: true
+    params:
+      name: devitjobs-gb
+      url: https://devitjobs.uk/rss
+      org_last: true
+      separator: " @ "
+      countries: ["GB"]
+
+  - type: rss
+    enabled: true
+    params:
+      name: devitjobs-nl
+      url: https://devitjobs.nl/rss
+      org_last: true
+      separator: " @ "
+      countries: ["NL"]
+
+  # -- research ------------------------------------------------------------
+  - type: rss
+    enabled: true
+    params:
+      name: max-planck
+      url: https://www.mpg.de/feeds/jobs.rss
+      default_org: Max Planck Society
+      countries: ["DE"]
+
+  - type: rss
+    enabled: true
+    params:
+      name: nature-careers
+      url: https://www.nature.com/naturecareers/jobsrss/?keywords=phd+machine+learning
+      org_from_title: true
+      separator: ":"
+
+  # -- not jobs ------------------------------------------------------------
+  # Scholarships, fellowships, funded exchanges, summer schools, competitions.
+  # Ranked by `open_calls` in profile.yaml; at most `extras_limit` a day.
+  - type: opportunity_blogs
+    enabled: true
+    params:
+      name: opportunities
+      feeds:
+        Opportunity Desk: https://opportunitydesk.org/feed/
+        Opportunities Corners: https://opportunitiescorners.com/feed/
+        Opportunities Circle: https://www.opportunitiescircle.com/feed/
+        Scholarships Corner: https://scholarshipscorner.website/feed/
+        OYA Opportunities: https://oyaop.com/feed/
+        Opportunities for Youth: https://opportunitiesforyouth.org/feed/
+        Mladiinfo: https://www.mladiinfo.eu/feed/
+        Scholars4Dev: https://www.scholars4dev.com/feed/
+
+  - type: devpost
+    enabled: true
+    params:
+      name: devpost
+      pages: 4

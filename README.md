@@ -96,13 +96,20 @@ Many boards need no Python at all: `rss` and `json_board` are config-driven.
 
 ### Built-in sources
 
-| type | what it is |
+| Kind | Types |
 |---|---|
-| `greenhouse` / `lever` / `ashby` | ATS boards. Public JSON, unblocked, highest signal. Maintain the company list. |
-| `json_board` | Any open JSON job API (Remotive, Arbeitnow, …), field names mapped in config. |
-| `rss` | Any RSS/Atom job feed. |
-| `hn_whoishiring` | Monthly HN thread via the Algolia API. Noisy, but surfaces roles no board carries. |
-| `deadlines` | The curated calendar. |
+| Company hiring systems | `greenhouse` `lever` `ashby` `workday` `smartrecruiters` `workable` `recruitee` `personio` `teamtailor` `amazon` |
+| Job boards and lists | `rss` `json_board` `himalayas` `simplify` `hn_whoishiring` |
+| Public employment services | `eures` `jobtech` `arbeitsagentur` `gov_json` |
+| Not jobs | `deadlines` (your calendar) `opportunity_blogs` (scholarships, fellowships, exchanges, competitions) `devpost` (hackathons) |
+
+Some hiring systems list jobs without their text. Those sources also have a
+`read(opp)` method, called only for roles whose title, country and sponsor
+already qualify. The text is kept, so each posting is downloaded once.
+
+Things that are not jobs are marked `open_call` and judged by `open_calls` in
+`profile.yaml`: country does not matter, funding, field and closing date do. At
+most `extras_limit` a day are sent, on top of the job picks.
 
 ## Telegram
 

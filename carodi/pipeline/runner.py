@@ -13,18 +13,22 @@ from __future__ import annotations
 import logging
 import os
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from carodi.config import Config
 from carodi.enrichment import SponsorIndex
 from carodi.models import Opportunity
 from carodi.pipeline import geo
-from carodi.pipeline.dedupe import merge_exact, merge_variants
+from carodi.pipeline.dedupe import merge_exact, merge_variants, same_call
 from carodi.pipeline.rules import Rules
 from carodi.sources import build
 from carodi.store import Store
 
 log = logging.getLogger(__name__)
+
+#: Full postings downloaded per run, best-scoring first.
+MAX_READS = 400
 
 
 @dataclass
@@ -62,6 +66,8 @@ class Funnel:
         self.rules = Rules(config.profile)
         self.sponsors = SponsorIndex.from_config(config.registers)
         self.llm = self._build_enricher()
+        #: source name -> function returning a posting's full text
+        self.readers: dict = {}
 
     def _build_enricher(self):
         """Construct the LLM stage, or None if it is disabled or unusable.
@@ -90,18 +96,27 @@ class Funnel:
             return None
 
     def collect(self, result: RunResult) -> list[Opportunity]:
-        items: list[Opportunity] = []
-        for entry in self.config.sources:
-            type_name = entry["type"]
-            params = entry.get("params", {})
-            label = params.get("name", type_name)
+        def load(entry: dict):
             try:
-                source = build(type_name, params)
-                produced = list(source.fetch())
+                source = build(entry["type"], entry.get("params", {}))
+                return source, list(source.fetch()), None
             except Exception as exc:  # noqa: BLE001 - per-source isolation is the point
+                return None, [], exc
+
+        # In config order whichever finishes first, so that runs are repeatable.
+        with ThreadPoolExecutor(4) as pool:
+            loaded = list(pool.map(load, self.config.sources))
+
+        items: list[Opportunity] = []
+        for entry, (source, produced, exc) in zip(self.config.sources, loaded, strict=True):
+            type_name = entry["type"]
+            label = entry.get("params", {}).get("name", type_name)
+            if exc is not None:
                 log.warning("source %s failed: %s", label, exc)
                 result.source_errors[label] = f"{type(exc).__name__}: {exc}"
                 continue
+            if reader := getattr(source, "read", None):
+                self.readers[label] = reader
             result.source_counts[label] = len(produced)
             if failures := getattr(source, "failures", None):
                 result.source_errors[label] = f"no response from {', '.join(failures)}"
@@ -112,6 +127,33 @@ class Funnel:
             items.extend(produced)
             log.info("source %s produced %d items", label, len(produced))
         return items
+
+    def read_postings(self, eligible: list[Opportunity]) -> list[Opportunity]:
+        """Fetch the text of roles whose source lists only titles.
+
+        Texts are kept in the store, so a posting is downloaded once.
+        """
+        todo = []
+        for opp in eligible:
+            if opp.description or opp.source not in self.readers:
+                continue
+            opp.description = self.store.posting_text(str(opp.url))
+            todo.append(opp)
+
+        def read(opp: Opportunity) -> None:
+            try:
+                opp.description = self.readers[opp.source](opp)
+            except Exception as exc:  # noqa: BLE001 - judged on its title instead
+                log.info("could not read %s: %s", opp.url, exc)
+
+        missing = [o for o in todo if not o.description]
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(read, missing[:MAX_READS]))
+        if missing:
+            self.store.save_postings({str(o.url): o.description for o in missing if o.description})
+            log.info("read %d of %d postings listed without text",
+                     sum(bool(o.description) for o in missing), len(missing))
+        return todo
 
     def run(self, dry_run: bool = False) -> RunResult:
         result = RunResult()
@@ -139,9 +181,28 @@ class Funnel:
         # likely to reach the digest.
         eligible.sort(key=lambda o: self.rules.score(o)[0], reverse=True)
 
+        dropped: set[int] = set()
+        # The text can rule a role out, and changes its score.
+        for opp in self.read_postings(eligible):
+            if reason := self.rules.reject(opp):
+                result.rejections[reason] += 1
+                rejected[opp.fingerprint] = reason
+                dropped.add(id(opp))
+        eligible = [o for o in eligible if id(o) not in dropped]
+        eligible.sort(key=lambda o: self.rules.score(o)[0], reverse=True)
+
+        known_calls = self.store.open_calls()
+
         blocked = self.store.blocked_orgs()
         passed: list[Opportunity] = []
         for opp in merge_variants(eligible):
+            if opp.is_open_call:
+                if any(fp != opp.fingerprint and same_call(title, opp.title)
+                       for fp, title in known_calls):
+                    result.rejections["already known from another site"] += 1
+                    continue
+                known_calls.append((opp.fingerprint, opp.title))
+
             # The enricher runs inside evaluate(), after reject() and before
             # score() -- see Rules.evaluate for why that position matters.
             verdict = self.rules.evaluate(

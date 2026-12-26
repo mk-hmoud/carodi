@@ -71,8 +71,10 @@ class Deadlines(Source):
             # Fire on a threshold, or within `window` days after it passed --
             # the tolerance must be on the far side of the threshold, or a
             # missed run is exactly the case it fails to cover.
-            threshold = next(
-                (a for a in self.alerts if 0 <= a - days_left < self.window), None
+            # The nearest one, so that a wide window cannot let the 3-day alert
+            # stand in for the 1-day alert.
+            threshold = min(
+                (a for a in self.alerts if 0 <= a - days_left < self.window), default=None
             )
             if threshold is None:
                 continue

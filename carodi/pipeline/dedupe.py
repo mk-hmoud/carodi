@@ -88,6 +88,32 @@ def _same_role(a: Opportunity, b: Opportunity, threshold: int) -> bool:
     return fuzz.token_sort_ratio(_title_core(a), _title_core(b)) >= threshold
 
 
+_CALL_FILLER = frozenset(
+    "the a an in at of for and to by with on fully funded paid program programme programs "
+    "scholarship scholarships fellowship fellowships internship internships summer apply "
+    "applications open now international students".split()
+)
+
+
+def _call_core(title: str) -> set[str]:
+    """The words that name a call: "NUS IRIS Internship 2027 in Singapore" -> nus iris."""
+    head = re.split(r"\s[|–—-]\s|\s*[|(:]", title, maxsplit=1)[0]
+    head = re.split(r"\s+in\s+(?:the\s+)?(?=[A-Z])", head, maxsplit=1)[0]
+    return {w for w in slug(head).split() if w not in _CALL_FILLER and not _YEAR.fullmatch(w)}
+
+
+def same_call(a: str, b: str) -> bool:
+    """Whether two blog headlines announce the same thing."""
+    x, y = _call_core(a), _call_core(b)
+    years = [{w for w in slug(t).split() if _YEAR.fullmatch(w)} for t in (a, b)]
+    if all(years) and not years[0] & years[1]:
+        return False
+    small, large = sorted((x, y), key=len)
+    if len(small) < 2:
+        return bool(small) and x == y
+    return small <= large and len(large) - len(small) <= 2
+
+
 def _levels(title: str) -> set[str]:
     words = {_LEVEL_ALIASES.get(w, w) for w in slug(title).split()}
     return {w for w in words if w in _LEVELS or _YEAR.fullmatch(w)}

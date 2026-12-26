@@ -37,6 +37,8 @@ class Rss(Source):
         separator: str = ":",
         default_org: str = "",
         kind: str = "job",
+        org_last: bool = False,
+        countries: list[str] | None = None,
     ):
         self.name = name
         self.url = url
@@ -44,9 +46,16 @@ class Rss(Source):
         self.separator = separator
         self.default_org = default_org
         self.kind = Kind(kind)
+        #: "Job Title @ Company [salary]", the other way round.
+        self.org_last = org_last
+        #: For a feed that covers one country and never says so.
+        self.countries = countries or []
 
     def fetch(self) -> Iterator[Opportunity]:
-        feed = feedparser.parse(self.url)
+        with self._client(timeout=60.0) as client:
+            response = client.get(self.url)
+            response.raise_for_status()
+        feed = feedparser.parse(response.content)
         for entry in feed.entries:
             title = (entry.get("title") or "").strip()
             org = self.default_org or self.name
@@ -54,6 +63,9 @@ class Rss(Source):
             if self.org_from_title and self.separator in title:
                 left, right = title.split(self.separator, 1)
                 org, title = left.strip(), right.strip()
+            elif self.org_last and self.separator in title:
+                left, right = title.rsplit(self.separator, 1)
+                org, title = re.sub(r"\s*\[[^\]]*\]\s*$", "", right).strip(), left.strip()
 
             location = entry.get("location") or ""
             struct = entry.get("published_parsed") or entry.get("updated_parsed")
@@ -65,6 +77,7 @@ class Rss(Source):
                 org=org,
                 url=entry.link,
                 location_raw=location,
+                countries=list(self.countries),
                 remote=guess_remote(f"{location} {title}"),
                 description=strip_html(entry.get("summary", ""))[:MAX_DESCRIPTION],
                 posted_at=datetime.fromtimestamp(mktime(struct)) if struct else None,
@@ -132,7 +145,9 @@ class JsonBoard(Source):
                 url=url,
                 location_raw=location,
                 remote=guess_remote(location or "remote"),
-                description=strip_html(str(item.get(self.fields["description"]) or ""))[:MAX_DESCRIPTION],
+                description=strip_html(
+                    str(item.get(self.fields["description"]) or "")
+                )[:MAX_DESCRIPTION],
                 tags=[str(t) for t in tags] if isinstance(tags, list) else [],
             )
 

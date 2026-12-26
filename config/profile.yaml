@@ -55,6 +55,8 @@ hard_filters:
   # new grad, and they dominate every board.
   exclude_titles:
     - senior
+    - sr
+    - iii
     - staff
     - principal
     - lead
@@ -103,6 +105,7 @@ hard_filters:
     - not able to sponsor
     - active clearance
     - polygraph
+    - national of a cern member
 
   # Checked only when the role is in the US. Elsewhere these words are
   # export-control boilerplate, not a requirement.
@@ -231,6 +234,29 @@ keywords:
     unpaid: -6
     equity only: -6
     commission only: -6
+
+# Scholarships, funded programmes, competitions and hackathons found on the web.
+# (Your own list in deadlines.yaml always goes through.) The words below are
+# looked for in the title.
+open_calls:
+  threshold: 5
+  # Rank first. Everything else useful still comes, lower down.
+  fields: [ai, artificial intelligence, machine learning, computer science, computing, software,
+           engineering, engineers, engineer, technology, tech, stem, data science, robotics,
+           cybersecurity, research, open source, developer, developers, digital, startup,
+           startups, science, innovation, hackathon]
+  # Posts that are not something to apply to.
+  not_openings: [top 5, top 10, top 15, top 20, "top 10+", "top 15+", "top 20+", new scholarships,
+                 documents required, application guide, meet the, job opportunities,
+                 online courses, how to, checklist, tips]
+  # Held back, not deleted: see /held.
+  other_level: [undergraduate, undergrad, bachelor, "bachelor's", high school, secondary school,
+                postdoctoral, postdoc, faculty, mba, executive]
+  other_nationality: [african, africans, southern africans, nigerian, nigerians, ghanaian, kenyan,
+                      south african, south africans, indian, indians, pakistani, pakistan,
+                      bangladeshi, nepali, asean, indonesian, filipino, vietnamese, serbian,
+                      ukrainian, ukrainians, canadian, canadians, australian, "u.s", americans,
+                      caribbean, latin american, southeast europe, western balkans]
 
 scoring:
   threshold: 6             # raise this when the digest gets noisy
