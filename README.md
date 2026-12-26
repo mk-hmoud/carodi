@@ -126,6 +126,13 @@ buttons. Only the summary makes a sound, and an empty day is silent.
 | `/saved` | jobs you saved |
 | `/held` | what was held back, and why |
 | `/stats` | what you were sent and what you did about it |
+| `/settings` | picks per day, languages, countries, job types, ruled-out employers |
+| `/exclude consultant` | hide job titles containing a word |
+| `/include game developer` | look for more titles |
+
+Settings changed here are stored in the database, on top of the config files,
+and apply from the next digest. *Reset to defaults* removes them. Everything
+else is edited in `config/` and pushed (see [Deploying](#deploying)).
 
 Buttons and commands need the bot running (`carodi bot`, or
 `carodi-bot.service` when deployed). The digest arrives without it.
@@ -214,8 +221,14 @@ Two units, different shapes: `carodi.timer` fires a oneshot run each morning,
 while `carodi-bot.service` stays up to receive button taps and restarts on
 failure. The digest works without the bot — you just get no buttons.
 
-Update with `git pull` — the unit rebuilds before each run, so code changes
-take effect on the next digest with no extra step.
+Updates need no login. Before each run, `deploy/docker/update.sh` pulls `main`,
+builds it and checks that the config loads (`carodi validate`). If any of that
+fails, it goes back to the version that worked and sends you a message, and the
+digest runs as usual. So **whatever you push to `main` is live by the next
+morning**: protect the GitHub account with two-factor login.
+
+Two things still need the server: secrets in `.env`, and changes to the systemd
+unit files, which have to be copied again.
 
 ```bash
 systemctl --user list-timers carodi.timer

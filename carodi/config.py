@@ -25,7 +25,11 @@ def _expand(value: Any) -> Any:
 def load_yaml(path: Path) -> Any:
     if not path.exists():
         raise FileNotFoundError(f"missing config file: {path}")
-    return _expand(yaml.safe_load(path.read_text()) or {})
+    try:
+        return _expand(yaml.safe_load(path.read_text()) or {})
+    except yaml.YAMLError as exc:
+        # One line naming the file and place, not PyYAML's traceback.
+        raise ValueError(f"{path} is not valid YAML: {' '.join(str(exc).split())}") from exc
 
 
 @dataclass

@@ -80,6 +80,9 @@ class Rules:
         self.profile = profile
         self.targets = country_codes(profile.get("target_countries", []), "target_countries")
 
+        #: Kinds switched off in /settings.
+        self.kinds_off = set(profile.get("kinds_off") or [])
+
         remote_cfg = profile.get("remote", {})
         self.accept_remote = remote_cfg.get("accept", True)
         self.accept_anywhere = remote_cfg.get("accept_anywhere", True)
@@ -149,6 +152,9 @@ class Rules:
 
     def reject(self, opp: Opportunity) -> str | None:
         """Return a rejection reason, or None if the opportunity is eligible."""
+        if str(opp.kind) in self.kinds_off:
+            return f"{opp.kind} switched off in settings"
+
         # Curated calendar entries skip every rule below. You put them in the
         # file by hand, so keyword and geography filters can only get in the
         # way -- a scholarship's "location" is where you would study, not

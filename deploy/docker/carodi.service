@@ -12,11 +12,9 @@ WorkingDirectory=%h/repos/carodi
 Environment=CARODI_UID=%U
 Environment=CARODI_GID=%G
 
-# Rebuild before running so a `git pull` takes effect without a manual step.
-# Cached, so it costs about a second when nothing changed. Prefixed with '-'
-# so a transient registry failure logs and still runs the existing image
-# rather than skipping the digest entirely.
-ExecStartPre=-/usr/bin/docker compose build --quiet
+# Pull main, build and check it, and fall back to the current version if that
+# fails. The script always exits 0, so a bad push never costs a digest.
+ExecStartPre=-%h/repos/carodi/deploy/docker/update.sh
 
 # -T because there is no TTY under systemd. --rm so failed runs leave no
 # stopped containers behind.

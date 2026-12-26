@@ -89,7 +89,7 @@ def render(opp: Opportunity) -> dict:
     lines.append(f"<i>via {esc(source_label(opp))}</i>")
 
     fp = opp.fingerprint
-    return _message("\n".join(lines), [
+    return message("\n".join(lines), [
         [{"text": "🔗 Open", "url": str(opp.url)}],
         [
             {"text": "✅ Applied", "callback_data": f"{CB_APPLIED}|{fp}"},
@@ -116,10 +116,10 @@ def render_decided(opp: Opportunity, status: str, ask_why: bool = False) -> dict
         ])
     keyboard.append([{"text": "↩️ Undo", "callback_data": f"{CB_UNDO}|{fp}"}])
     question = "\nWhy? (optional)" if ask_why else ""
-    return _message(f"{DONE[status]} · {link(opp)} — {esc(opp.org)}{question}", keyboard)
+    return message(f"{DONE[status]} · {link(opp)} — {esc(opp.org)}{question}", keyboard)
 
 
-def _message(text: str, keyboard: list) -> dict:
+def message(text: str, keyboard: list) -> dict:
     return {
         "text": text,
         "parse_mode": "HTML",

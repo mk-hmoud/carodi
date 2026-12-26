@@ -108,6 +108,13 @@ CREATE TABLE IF NOT EXISTS ats_probes (
 );
 CREATE INDEX IF NOT EXISTS idx_probe_found ON ats_probes(found, confidence);
 
+-- What you changed from Telegram, layered over the config files.
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 -- LLM-extracted facts, keyed by fingerprint so a posting is read once, ever.
 -- The model is recorded alongside: swapping models should not silently mix
 -- outputs from two different readers in one digest.
@@ -223,6 +230,18 @@ class Store:
         )
         return True
 
+    def withdraw(self, reasons: dict[str, str]) -> None:
+        """Hold stored picks that this run rejected, keyed by fingerprint.
+
+        Without this, a role stored as a pick yesterday would still be sent
+        after you exclude its country or keyword today.
+        """
+        self.conn.executemany(
+            "UPDATE opportunities SET tier = 'held', held_reason = ? "
+            "WHERE fingerprint = ? AND tier = 'pick'",
+            [(reason, fp) for fp, reason in reasons.items()],
+        )
+
     def commit(self) -> None:
         self.conn.commit()
 
@@ -279,8 +298,8 @@ class Store:
         """
         window = _window()
         alerts = self.conn.execute(
-            "SELECT * FROM opportunities WHERE curated = 1 AND notified_at IS NULL "
-            "AND (deadline IS NULL OR deadline >= :today) ORDER BY deadline", window,
+            "SELECT * FROM opportunities WHERE curated = 1 AND tier = 'pick' "
+            "AND notified_at IS NULL AND (deadline IS NULL OR deadline >= :today) ORDER BY deadline", window,
         ).fetchall()
         rows = self.conn.execute(
             f"SELECT * FROM opportunities WHERE {_OPEN_PICK} AND picked_at IS NULL "
@@ -328,6 +347,42 @@ class Store:
             "SELECT DISTINCT org FROM opportunities WHERE skip_reason = 'company'"
         )
         return {org_key(r["org"]) for r in rows}
+
+    def blocked_employers(self) -> dict[str, str]:
+        """Normalized key -> name, for showing them to you."""
+        rows = self.conn.execute(
+            "SELECT DISTINCT org FROM opportunities WHERE skip_reason = 'company' ORDER BY org"
+        )
+        return {org_key(r["org"]): r["org"] for r in rows}
+
+    def unblock(self, key: str) -> None:
+        rows = self.conn.execute(
+            "SELECT fingerprint, org FROM opportunities WHERE skip_reason = 'company'"
+        ).fetchall()
+        self.conn.executemany(
+            "UPDATE opportunities SET skip_reason = NULL WHERE fingerprint = ?",
+            [(r["fingerprint"],) for r in rows if org_key(r["org"]) == key],
+        )
+        self.conn.commit()
+
+    # -- settings -------------------------------------------------------------
+
+    def settings(self) -> dict:
+        rows = self.conn.execute("SELECT key, value FROM settings")
+        return {r["key"]: json.loads(r["value"]) for r in rows}
+
+    def set_setting(self, key: str, value: object) -> None:
+        self.conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+            "updated_at = excluded.updated_at",
+            (key, json.dumps(value), datetime.now().isoformat(timespec="seconds")),
+        )
+        self.conn.commit()
+
+    def clear_settings(self) -> None:
+        self.conn.execute("DELETE FROM settings")
+        self.conn.commit()
 
     def accountability(self, days: int = 30) -> dict:
         """What you were sent and what you did about it."""

@@ -123,11 +123,13 @@ class Funnel:
         result.after_dedupe = len(merged)
 
         eligible: list[Opportunity] = []
+        rejected: dict[str, str] = {}
         for opp in merged:
             geo.annotate(opp)
             self.sponsors.apply(opp)
             if reason := self.rules.reject(opp):
                 result.rejections[reason] += 1
+                rejected[opp.fingerprint] = reason
             else:
                 eligible.append(opp)
 
@@ -147,6 +149,7 @@ class Funnel:
             )
             if not verdict.passed:
                 result.rejections[verdict.rejected_by or "unknown"] += 1
+                rejected[opp.fingerprint] = verdict.rejected_by or "unknown"
                 continue
 
             opp.score = verdict.score
@@ -169,6 +172,7 @@ class Funnel:
             log.info("llm extraction: %s", result.llm_stats)
 
         if not dry_run:
+            self.store.withdraw(rejected)
             # Every employer, passing or not: one whose current openings are all
             # senior is still a lead, and is what `carodi discover` seeds from.
             result.orgs_seen = self.store.record_orgs(merged)

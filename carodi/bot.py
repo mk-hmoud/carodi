@@ -12,7 +12,8 @@ from __future__ import annotations
 import logging
 import time
 
-from carodi import telegram
+from carodi import settings, settings_menu, telegram
+from carodi.config import Config
 from carodi.sinks import cards
 from carodi.sinks.cards import REASONS, esc, link
 from carodi.sinks.base import accountability_line
@@ -27,11 +28,15 @@ COMMANDS = {
     "saved": "Jobs you saved",
     "held": "What was held back, and why",
     "stats": "What you've done in the last 30 days",
+    "settings": "Languages, countries, picks per day and more",
+    "exclude": "Hide titles containing a word: /exclude consultant",
+    "include": "Look for more titles: /include game developer",
 }
 
 
 class Bot:
-    def __init__(self, token: str, chat_id: str, db_path: str, poll_timeout: int = 50):
+    def __init__(self, token: str, chat_id: str, db_path: str, poll_timeout: int = 50,
+                 config_dir: str = "config"):
         if not token or not chat_id:
             raise ValueError(
                 "carodi bot needs both a bot token and a chat id "
@@ -41,6 +46,7 @@ class Bot:
         self.chat_id = str(chat_id)
         self.db_path = db_path
         self.poll_timeout = poll_timeout
+        self.config_dir = config_dir
         self._offset: int | None = None
 
     # -- transport ------------------------------------------------------------
@@ -118,14 +124,37 @@ class Bot:
             lines.append(f"Why you said no: {esc(why)}")
         self._say("\n".join(lines))
 
+    def show_settings(self, store: Store) -> None:
+        self._send(settings_menu.screen(Config.load(self.config_dir), store))
+
+    def add_word(self, store: Store, key: str, text: str) -> None:
+        if not text:
+            self._say(f"Add the words after it, like <code>/{key} "
+                      f"{'consultant' if key == 'exclude' else 'game developer'}</code>")
+            return
+        word, problem = settings.add_word(store, key, text)
+        if word is None:
+            self._say(esc(problem))
+            return
+        effect = "Hiding titles with" if key == "exclude" else "Also looking for titles with"
+        self._say(
+            f"{effect} “{esc(word)}” from the next digest.",
+            [[settings_menu.button("See all keywords", "words")]],
+        )
+
     def handle_message(self, message: dict, store: Store) -> None:
         # Anyone can find a bot by name and write to it; only you get answers.
         if str((message.get("chat") or {}).get("id")) != self.chat_id:
             return
-        command = (message.get("text") or "").split("@")[0].strip().lstrip("/").casefold()
+        first, _, rest = (message.get("text") or "").strip().partition(" ")
+        command = first.split("@")[0].lstrip("/").casefold()
+        if command in ("include", "exclude"):
+            self.add_word(store, command, rest.strip())
+            return
         show = {
             "picks": self.show_picks, "saved": self.show_saved,
             "held": self.show_held, "stats": self.show_stats,
+            "settings": self.show_settings,
         }.get(command)
         if show:
             show(store)
@@ -154,6 +183,11 @@ class Bot:
         if action == cards.CB_SHOW_SAVED:
             self.show_saved(store)
             return ""
+
+        if action == settings_menu.PREFIX:
+            message, notice = settings_menu.tap(Config.load(self.config_dir), store, data)
+            self._edit(message_id, message)
+            return notice
 
         fingerprint, _, extra = rest.partition("|")
         opp = store.get(fingerprint) if fingerprint else None

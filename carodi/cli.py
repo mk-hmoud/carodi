@@ -9,6 +9,7 @@ from carodi.config import Config
 from carodi.models import Opportunity
 from carodi.picks import select_picks
 from carodi.pipeline import Funnel
+from carodi.settings import effective
 from carodi.sinks import ConsoleSink, TelegramSink
 from carodi.sinks.base import accountability_line
 from carodi.sources import build, known_types
@@ -46,6 +47,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     sink = _sink(args, config)
 
     with Store(config.db_path) as store:
+        config = effective(config, store)
         funnel = Funnel(config, store)
         run_id = None if args.dry_run else store.start_run()
 
@@ -270,6 +272,7 @@ def cmd_bot(args: argparse.Namespace) -> int:
         token=os.environ.get("CARODI_TELEGRAM_TOKEN", ""),
         chat_id=os.environ.get("CARODI_TELEGRAM_CHAT_ID", ""),
         db_path=config.db_path,
+        config_dir=args.config,
         poll_timeout=args.poll_timeout,
     )
     if args.once:
@@ -278,6 +281,39 @@ def cmd_bot(args: argparse.Namespace) -> int:
         return 0
 
     bot.run_forever()
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    """Load everything a run needs, without touching the network or database.
+
+    The server runs this on a new version before switching to it.
+    """
+    from carodi.pipeline.rules import Rules
+
+    config = Config.load(args.config)
+    Rules(config.profile)
+    for entry in config.sources:
+        try:
+            source = build(entry["type"], entry.get("params", {}))
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"source {entry.get('type')!r}: {exc}") from exc
+        if entry["type"] == "deadlines":
+            source.upcoming()
+    if config.digest_limit < 1:
+        raise ValueError("settings.digest_limit must be at least 1")
+    print(f"ok: {len(config.sources)} sources")
+    return 0
+
+
+def cmd_notify(args: argparse.Namespace) -> int:
+    """Send yourself one plain message. Used by the server's update script."""
+    from carodi import telegram
+
+    telegram.call(
+        os.environ.get("CARODI_TELEGRAM_TOKEN", ""), "sendMessage",
+        {"chat_id": os.environ.get("CARODI_TELEGRAM_CHAT_ID", ""), "text": args.text[:4000]},
+    )
     return 0
 
 
@@ -440,6 +476,13 @@ def main(argv: list[str] | None = None) -> int:
     p_bot.add_argument("--once", action="store_true", help="drain pending updates and exit")
     p_bot.add_argument("--poll-timeout", type=int, default=50, help="long-poll seconds")
     p_bot.set_defaults(func=cmd_bot)
+
+    p_val = sub.add_parser("validate", help="check that the config loads")
+    p_val.set_defaults(func=cmd_validate)
+
+    p_not = sub.add_parser("notify", help="send yourself a Telegram message")
+    p_not.add_argument("text")
+    p_not.set_defaults(func=cmd_notify)
 
     p_reg = sub.add_parser("registers", help="check sponsor register health")
     p_reg.add_argument("--probe", nargs="*", default=[], help="test employer names against them")
