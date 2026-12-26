@@ -44,6 +44,11 @@ settings:
     # so steady state is only new postings -- a couple of dozen a day.
     max_per_run: 200
 
+    # Seconds per call, and minutes for the whole stage. Together they keep a
+    # slow day at Google from outlasting systemd's 30-minute limit on the run.
+    request_timeout: 45
+    max_minutes: 15
+
     # Extraction is not a reasoning task, so thinking tokens are spend for no
     # gain -- but some models reject a zero budget, and the enricher drops the
     # option automatically when one does.

@@ -24,7 +24,7 @@ def _setup_logging(verbose: bool) -> None:
     # httpx logs every request URL at INFO, and Telegram puts the bot token in
     # the URL path -- so by default the token lands in the journal. Applies
     # under --verbose too.
-    for name in ("httpx", "httpcore"):
+    for name in ("httpx", "httpx2", "httpcore", "google_genai"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
 

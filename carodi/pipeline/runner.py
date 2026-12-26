@@ -82,6 +82,8 @@ class Funnel:
                 max_per_run=cfg.get("max_per_run", 40),
                 requests_per_minute=cfg.get("requests_per_minute", 15),
                 disable_thinking=cfg.get("disable_thinking", True),
+                request_timeout=cfg.get("request_timeout", 45),
+                max_minutes=cfg.get("max_minutes", 15),
             )
         except Exception as exc:  # noqa: BLE001 - optional stage
             log.warning("LLM enrichment unavailable, continuing without it: %s", exc)

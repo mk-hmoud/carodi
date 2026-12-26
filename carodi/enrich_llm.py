@@ -158,6 +158,8 @@ class LlmEnricher:
         safety: float = 1.15,
         max_chars: int = 12_000,
         disable_thinking: bool = True,
+        request_timeout: float = 45.0,
+        max_minutes: float = 15.0,
     ):
         if not api_key:
             raise ValueError(
@@ -165,8 +167,15 @@ class LlmEnricher:
                 "(set CARODI_GEMINI_API_KEY, or disable llm in sources.yaml)"
             )
         from google import genai  # imported lazily so the dep stays optional
+        from google.genai import types
 
-        self.client = genai.Client(api_key=api_key)
+        # The SDK waits forever by default. One hung call took over 15 minutes
+        # and got the whole run killed by systemd before it could deliver.
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=int(request_timeout * 1000)),
+        )
+        self.max_seconds = max_minutes * 60
         self.model = model
         self.store = store
         # Pacing is derived from the provider's stated RPM, never hand-tuned.
@@ -193,6 +202,7 @@ class LlmEnricher:
         # rest of the run rather than grinding through the remaining postings.
         self.halted: str | None = None
         self._last_call = 0.0
+        self._started: float | None = None
 
     # -- request ---------------------------------------------------------------
 
@@ -283,6 +293,15 @@ class LlmEnricher:
         # exactly what happened the first time this ran: 15 extracted, 65 failed,
         # all 65 of them pointless calls against an already-exhausted quota.
         if self.extracted + self.failed >= self.max_per_run:
+            self.skipped += 1
+            return
+
+        # A slow provider must cost some enrichment, not the digest.
+        if self._started is None:
+            self._started = time.monotonic()
+        elif time.monotonic() - self._started > self.max_seconds:
+            self.halted = "time limit reached"
+            log.warning("LLM stage hit its time limit after %d extraction(s)", self.extracted)
             self.skipped += 1
             return
 

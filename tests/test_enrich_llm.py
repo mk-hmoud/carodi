@@ -49,6 +49,7 @@ class FakeEnricher(LlmEnricher):
         self.max_per_run = kw.get("max_per_run", 40)
         self.min_interval = 0.0  # tests must not sleep
         self.max_chars = 6000
+        self.max_seconds = kw.get("max_seconds", 900)
         self.disable_thinking = True
         self._reset_counters()  # shared with the real enricher, so state can't drift
         self._result, self._boom = result, boom
@@ -338,3 +339,19 @@ def test_a_stale_cache_row_is_not_read_as_a_confident_no(store):
 
     assert store.cached_extraction("fp1", schema_version=1) is not None
     assert store.cached_extraction("fp1", EXTRACTION_SCHEMA_VERSION) is None
+
+
+def test_a_slow_provider_cannot_outlast_the_run(store):
+    """Regression: one hung call ate the run's 30 minutes and systemd killed it."""
+    e = FakeEnricher(store, result=extraction(), max_seconds=-1)
+    for i in range(3):
+        e.enrich(opp(title=f"Backend Engineer {i}"))
+    assert e.calls == 1  # the first starts the clock
+    assert e.stats()["halted"] == "time limit reached"
+
+
+def test_every_request_carries_a_timeout(store, monkeypatch):
+    seen = {}
+    monkeypatch.setattr("google.genai.Client", lambda **kw: seen.update(kw))
+    LlmEnricher(api_key="k", model="m", store=store, request_timeout=45)
+    assert seen["http_options"].timeout == 45_000
