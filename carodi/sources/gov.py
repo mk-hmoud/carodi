@@ -19,7 +19,7 @@ from collections.abc import Iterable, Iterator
 from datetime import datetime
 
 from carodi.models import Kind, Opportunity, Remote
-from carodi.sources.ats import guess_kind, guess_remote, strip_html
+from carodi.sources.ats import MAX_DESCRIPTION, guess_kind, guess_remote, strip_html
 from carodi.sources.base import Source, register
 
 log = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ class JobTech(Source):
             url=url,
             location_raw=location,
             remote=guess_remote(f"{location} {title}"),
-            description=strip_html(description)[:4000],
+            description=strip_html(description)[:MAX_DESCRIPTION],
             posted_at=_parse_dt(hit.get("publication_date")),
             deadline=_parse_date(hit.get("application_deadline")),
             tags=[t for t in (occupation,) if t],
@@ -200,7 +200,7 @@ class GovJson(Source):
                 url=url,
                 location_raw=location,
                 remote=guess_remote(location),
-                description=strip_html(str(item.get(self.fields["description"]) or ""))[:4000],
+                description=strip_html(str(item.get(self.fields["description"]) or ""))[:MAX_DESCRIPTION],
             )
 
 
@@ -359,7 +359,7 @@ class Himalayas(Source):
             url=url,
             location_raw=", ".join(restrictions) or "Remote",
             remote=Remote.REMOTE,
-            description=strip_html(job.get("description") or job.get("excerpt") or "")[:4000],
+            description=strip_html(job.get("description") or job.get("excerpt") or "")[:MAX_DESCRIPTION],
             posted_at=_from_epoch(job.get("pubDate")),
             tags=[s for s in (job.get("seniority") or []) if isinstance(s, str)],
         )
@@ -478,7 +478,7 @@ class Eures(Source):
             url=self.DETAIL.format(id=jv_id),
             location_raw=", ".join(countries) or "Europe",
             countries=countries,
-            description=strip_html(row.get("description") or "")[:4000],
+            description=strip_html(row.get("description") or "")[:MAX_DESCRIPTION],
             posted_at=_from_epoch_ms(row.get("creationDate")),
         )
         if row.get("euresFlag"):

@@ -15,6 +15,10 @@ from datetime import datetime
 from carodi.models import Kind, Opportunity, Remote
 from carodi.sources.base import MultiSource, register
 
+#: Sponsorship and work-authorization wording sits at the end of a posting, so a
+#: tight cap cuts off exactly the part that decides whether you can apply.
+MAX_DESCRIPTION = 12_000
+
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -38,13 +42,27 @@ def guess_remote(location: str) -> Remote:
 
 #: Whole-word only. A substring test classifies "International Sales Manager"
 #: as an internship, and no amount of excluding "internal" fixes that.
-_INTERN_RE = re.compile(r"\b(intern|interns|internship|internships)\b", re.IGNORECASE)
+_INTERN_RE = re.compile(
+    r"\b(intern|interns|internship|internships|stagiaires?)\b|^stage\b", re.IGNORECASE
+)
 _FELLOW_RE = re.compile(r"\b(fellow|fellows|fellowship|fellowships)\b", re.IGNORECASE)
+
+
+#: A doctoral post, as opposed to a job that mentions one ("Scientist, PhD").
+_PHD_RE = re.compile(
+    r"\bph\.?d\.?[\s-]*(students?|candidates?|positions?|researchers?|projects?|fellows?"
+    r"|scholars?|studentships?|in|on)\b"
+    r"|\b(doctoral|early[- ]stage) (students?|candidates?|researchers?|positions?|fellows?)\b"
+    r"|\bdoktorand|\bdoctorant|\bstudentships?\b",
+    re.IGNORECASE,
+)
 
 
 def guess_kind(title: str) -> Kind:
     if _INTERN_RE.search(title or ""):
         return Kind.INTERNSHIP
+    if _PHD_RE.search(title or ""):
+        return Kind.PHD
     if _FELLOW_RE.search(title or ""):
         return Kind.FELLOWSHIP
     return Kind.JOB
@@ -68,6 +86,8 @@ class Greenhouse(MultiSource):
         for job in data.get("jobs", []):
             location = (job.get("location") or {}).get("name", "")
             posted = job.get("updated_at") or job.get("first_published")
+            # Greenhouse escapes its HTML once more than everyone else, so without
+            # the extra unescape the tags survive as text and fill the cap.
             yield Opportunity(
                 source=f"{self.name}:{board}",
                 kind=guess_kind(job["title"]),
@@ -76,7 +96,7 @@ class Greenhouse(MultiSource):
                 url=job["absolute_url"],
                 location_raw=location,
                 remote=guess_remote(location),
-                description=strip_html(job.get("content", ""))[:4000],
+                description=strip_html(html.unescape(job.get("content") or ""))[:MAX_DESCRIPTION],
                 posted_at=_parse_dt(posted),
             )
 
@@ -107,9 +127,7 @@ class Lever(MultiSource):
                 url=job["hostedUrl"],
                 location_raw=location,
                 remote=remote,
-                description=strip_html(job.get("descriptionPlain") or job.get("description", ""))[
-                    :4000
-                ],
+                description=strip_html(job.get("descriptionPlain") or job.get("description", ""))[:MAX_DESCRIPTION],
                 posted_at=datetime.fromtimestamp(ts / 1000) if ts else None,
                 tags=[v for v in (cats.get("team"), cats.get("commitment")) if v],
             )
@@ -138,7 +156,7 @@ class Ashby(MultiSource):
                 url=job["jobUrl"],
                 location_raw=location,
                 remote=Remote.REMOTE if job.get("isRemote") else guess_remote(location),
-                description=strip_html(job.get("descriptionPlain", ""))[:4000],
+                description=strip_html(job.get("descriptionPlain", ""))[:MAX_DESCRIPTION],
                 posted_at=_parse_dt(job.get("publishedAt")),
                 tags=[t for t in (job.get("department"), job.get("employmentType")) if t],
             )

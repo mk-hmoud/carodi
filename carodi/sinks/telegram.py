@@ -1,47 +1,26 @@
-"""Telegram digest.
+"""Telegram digest: one short summary, then a card per pick.
 
-One message per run (chunked to fit the 4096-character limit), not one message
-per match -- twenty separate notifications is how you learn to mute a bot.
+Only the summary makes a sound. The cards arrive silently beneath it, each with
+its own buttons, so acting on a job is one tap from the message that shows it.
 """
 
 from __future__ import annotations
 
-import html
-import logging
+from collections.abc import Callable
 
-import httpx
-
+from carodi import telegram
+from carodi.sinks import cards
+from carodi.sinks.cards import closes, esc, link
 from carodi.models import Opportunity
-from carodi.sinks.base import (
-    Sink,
-    accountability_line,
-    group_by_kind,
-    location_line,
-    source_label,
-    sponsor_badge,
-)
+from carodi.sinks.base import Sink, accountability_line
 
-log = logging.getLogger(__name__)
-
-API = "https://api.telegram.org/bot{token}/sendMessage"
-LIMIT = 3900  # under Telegram's 4096, leaving room for the chunk header
-
-KIND_TITLES = {
-    "scholarship": "🎓 Scholarships",
-    "fellowship": "🎓 Fellowships",
-    "internship": "🧪 Internships",
-    "job": "💼 Jobs",
-}
-
-
-def esc(text: str) -> str:
-    return html.escape(text or "", quote=False)
+LIMIT = 3900  # under Telegram's 4096
 
 
 class TelegramSink(Sink):
     name = "telegram"
 
-    def __init__(self, token: str, chat_id: str, disable_preview: bool = True):
+    def __init__(self, token: str, chat_id: str):
         if not token or not chat_id:
             raise ValueError(
                 "Telegram sink needs both a bot token and a chat id "
@@ -49,39 +28,30 @@ class TelegramSink(Sink):
             )
         self.token = token
         self.chat_id = chat_id
-        self.disable_preview = disable_preview
 
-    def render(self, items: list[Opportunity], accountability: dict, errors: dict) -> str:
-        if not items:
-            lines = ["<b>carodi</b> — no new matches today."]
+    def render_summary(self, items: list[Opportunity], stats: dict, errors: dict) -> str:
+        alerts = [o for o in items if o.curated]
+        picks = len(items) - len(alerts)
+        if picks:
+            head = f"☀️ <b>{picks} worth a look today</b>"
         else:
-            lines = [f"<b>carodi</b> — {len(items)} new match{'es' if len(items) != 1 else ''}"]
-            for kind, group in group_by_kind(items).items():
-                lines.append(f"\n<b>{KIND_TITLES.get(kind, kind.title())}</b>")
-                for opp in group:
-                    head = f'• <a href="{esc(str(opp.url))}">{esc(opp.title)}</a>'
-                    lines.append(head)
-                    meta = [esc(opp.org), esc(location_line(opp))]
-                    if badge := sponsor_badge(opp):
-                        meta.append(esc(badge))
-                    if opp.deadline:
-                        meta.append(f"⏳ {opp.deadline.isoformat()}")
-                    lines.append(f"  <i>{' · '.join(m for m in meta if m)}</i>")
-                    lines.append(
-                        f"  <code>{opp.fingerprint}</code> · score {opp.score:g}"
-                        f" · via {esc(source_label(opp))}"
-                    )
+            head = "☀️ Nothing worth applying to today."
+        lines = [head]
 
-        lines.append(f"\n<i>{esc(accountability_line(accountability))}</i>")
+        if alerts:
+            lines.append("\n<b>Deadlines</b>")
+            lines += [f"• {link(o)}\n  {closes(o.deadline)}" for o in alerts if o.deadline]
+
+        lines.append(f"\n<i>{esc(accountability_line(stats))}</i>")
         if errors:
-            failed = ", ".join(sorted(errors))
-            lines.append(f"<i>⚠️ sources failed: {esc(failed)}</i>")
+            detail = "; ".join(f"{name}: {why}" for name, why in sorted(errors.items()))
+            lines.append(f"<i>⚠️ {esc(detail[:600])}</i>")
         return "\n".join(lines)
 
     def _chunks(self, text: str) -> list[str]:
         chunks, current = [], ""
         for line in text.split("\n"):
-            if len(current) + len(line) + 1 > LIMIT:
+            if current and len(current) + len(line) + 1 > LIMIT:
                 chunks.append(current)
                 current = line
             else:
@@ -90,31 +60,33 @@ class TelegramSink(Sink):
             chunks.append(current)
         return chunks
 
-    def deliver(self, items: list[Opportunity], accountability: dict, errors: dict) -> None:
-        text = self.render(items, accountability, errors)
-        chunks = self._chunks(text)
+    def _send(self, message: dict, silent: bool) -> None:
+        telegram.call(
+            self.token, "sendMessage",
+            {"chat_id": self.chat_id, "disable_notification": silent, **message},
+        )
 
-        with httpx.Client(timeout=30.0) as client:
-            for i, chunk in enumerate(chunks):
-                payload = {
-                    "chat_id": self.chat_id,
-                    "text": chunk,
-                    "parse_mode": "HTML",
-                    "disable_web_page_preview": self.disable_preview,
-                }
-                # Only the final chunk carries the button, so a digest split
-                # across three messages does not offer three Triage buttons.
-                if items and i == len(chunks) - 1:
-                    pending = accountability.get("undecided", 0) + len(items)
-                    payload["reply_markup"] = {
-                        "inline_keyboard": [
-                            [{"text": f"🗂 Triage ({pending})", "callback_data": "tri"}]
-                        ]
-                    }
+    def deliver(
+        self, items: list[Opportunity], accountability: dict, errors: dict,
+        on_sent: Callable[[list[str]], None] = lambda fingerprints: None,
+    ) -> None:
+        alerts = [o for o in items if o.curated]
+        picks = [o for o in items if not o.curated]
 
-                r = client.post(API.format(token=self.token), json=payload)
-                if r.status_code >= 400:
-                    log.error("telegram rejected message: %s %s", r.status_code, r.text[:300])
-                    # Not raise_for_status(): its message quotes the request
-                    # URL, which contains the bot token.
-                    raise RuntimeError(f"telegram rejected the digest: HTTP {r.status_code}")
+        # A quiet day should not buzz your phone to say so.
+        chunks = self._chunks(self.render_summary(items, accountability, errors))
+        for i, chunk in enumerate(chunks):
+            message = {"text": chunk, "parse_mode": "HTML", "disable_web_page_preview": True}
+            if i == len(chunks) - 1 and accountability.get("saved"):
+                message["reply_markup"] = {"inline_keyboard": [[{
+                    "text": f"⭐ Saved ({accountability['saved']})",
+                    "callback_data": cards.CB_SHOW_SAVED,
+                }]]}
+            self._send(message, silent=not items or i > 0)
+        on_sent([o.fingerprint for o in alerts])
+
+        # Recorded one by one: if the fourth card fails, the first three are not
+        # sent again tomorrow.
+        for opp in picks:
+            self._send(cards.render(opp), silent=True)
+            on_sent([opp.fingerprint])

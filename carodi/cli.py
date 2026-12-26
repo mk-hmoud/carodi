@@ -7,8 +7,10 @@ import sys
 
 from carodi.config import Config
 from carodi.models import Opportunity
+from carodi.picks import select_picks
 from carodi.pipeline import Funnel
 from carodi.sinks import ConsoleSink, TelegramSink
+from carodi.sinks.base import accountability_line
 from carodi.sources import build, known_types
 from carodi.store import Store
 
@@ -32,7 +34,6 @@ def _sink(args: argparse.Namespace, config: Config):
     return TelegramSink(
         token=os.environ.get("CARODI_TELEGRAM_TOKEN", ""),
         chat_id=os.environ.get("CARODI_TELEGRAM_CHAT_ID", ""),
-        disable_preview=config.settings.get("telegram_disable_preview", True),
     )
 
 
@@ -58,6 +59,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             print("\n--- rejection reasons ---", file=sys.stderr)
             for reason, count in result.rejections.most_common(20):
                 print(f"  {count:5d}  {reason}", file=sys.stderr)
+            print("\n--- eligible but held back ---", file=sys.stderr)
+            for reason, count in result.held.most_common(20):
+                print(f"  {count:5d}  {reason}", file=sys.stderr)
 
         limit = args.limit or config.digest_limit
         # A dry run persists nothing, so the store has nothing to read back;
@@ -65,15 +69,18 @@ def cmd_run(args: argparse.Namespace) -> int:
         # this run happened to discover.
         if args.dry_run:
             curated = [o for o in result.new if o.curated]
-            items = curated + [o for o in result.new if not o.curated][:limit]
+            rest = [o for o in result.new if not o.curated and not o.held]
+            items = curated + select_picks(rest, limit)
         else:
             items = store.undelivered(limit)
-        sink.deliver(items, store.accountability(), result.source_errors)
-
-        if not args.dry_run:
-            store.mark_notified(o.fingerprint for o in items)
-            if run_id is not None:
-                store.finish_run(run_id, result.as_stats())
+        # Finished before delivery: the sweep's numbers matter most on the day
+        # Telegram is down.
+        if run_id is not None:
+            store.finish_run(run_id, result.as_stats())
+        sink.deliver(
+            items, store.accountability(), result.source_errors,
+            on_sent=(lambda fps: None) if args.dry_run else store.mark_notified,
+        )
     return 0
 
 
@@ -389,10 +396,7 @@ def cmd_open(args: argparse.Namespace) -> int:
             print(f"        {opp.org} · {opp.location_raw}")
             print(f"        {opp.url}")
         stats = store.accountability()
-        print(
-            f"\nLast {stats['days']}d: {stats['delivered']} delivered · "
-            f"{stats['applied']} applied · {stats['undecided']} undecided"
-        )
+        print(f"\n{accountability_line(stats)}")
     return 0
 
 
@@ -452,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_status = sub.add_parser("mark", help="record what you did about an opportunity")
     p_status.add_argument("fingerprint")
-    p_status.add_argument("state", choices=["applied", "skipped", "notified"])
+    p_status.add_argument("state", choices=["applied", "saved", "skipped", "notified"])
     p_status.add_argument("--note", default=None)
     p_status.set_defaults(func=cmd_status)
 

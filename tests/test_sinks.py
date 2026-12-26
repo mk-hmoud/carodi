@@ -1,110 +1,125 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
+import pytest
+
+from carodi import telegram
 from carodi.models import Kind, Opportunity
-from carodi.sinks.base import sponsor_badge
+from carodi.sinks import ConsoleSink
+from carodi.sinks.base import source_label, sponsor_badge
 from carodi.sinks.telegram import LIMIT, TelegramSink
 
 
 def opp(**kw) -> Opportunity:
     base = dict(
-        source="test",
-        title="Backend Engineer",
-        org="Monzo",
-        url="https://example.com/job/1",
-        location_raw="London, UK",
+        source="test", title="Backend Engineer", org="Monzo",
+        url="https://example.com/job/1", location_raw="London, UK",
     )
     return Opportunity(**{**base, **kw})
+
+
+def alert(**kw) -> Opportunity:
+    return opp(kind=Kind.SCHOLARSHIP, title="Chevening", curated=True,
+               deadline=date.today() + timedelta(days=14), **kw)
+
+
+STATS = {"days": 30, "delivered": 62, "applied": 3, "saved": 0}
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    calls = []
+    monkeypatch.setattr(telegram, "call", lambda token, method, payload: calls.append(payload))
+    return calls
 
 
 def sink() -> TelegramSink:
     return TelegramSink(token="t", chat_id="c")
 
 
-STATS = {"days": 30, "delivered": 62, "applied": 3, "undecided": 47}
-
-
 def test_sink_refuses_to_construct_without_credentials():
-    import pytest
-
     with pytest.raises(ValueError, match="bot token"):
         TelegramSink(token="", chat_id="c")
 
 
-def test_digest_groups_deadlines_above_jobs():
-    o_job = opp()
-    o_sch = opp(kind=Kind.SCHOLARSHIP, title="Chevening", deadline=date(2026, 11, 4))
-    text = sink().render([o_job, o_sch], STATS, {})
-    assert text.index("Scholarships") < text.index("Jobs")
+def test_digest_is_a_summary_then_one_card_per_pick(sent):
+    done = []
+    sink().deliver([alert(), opp(), opp(org="Wise")], STATS, {}, on_sent=done.extend)
+    assert len(sent) == 3
+    assert "2 worth a look" in sent[0]["text"]
+    assert "Chevening" in sent[0]["text"] and "closes in 14 days" in sent[0]["text"]
+    assert "3 applied" in sent[0]["text"]
+    assert "Monzo" in sent[1]["text"] and "Wise" in sent[2]["text"]
+    assert len(done) == 3
 
 
-def test_digest_reports_the_accountability_numbers():
-    text = sink().render([opp()], STATS, {})
-    assert "62 delivered · 3 applied · 47 still undecided" in text
+def test_only_the_summary_makes_a_sound(sent):
+    sink().deliver([opp(), opp(org="Wise")], STATS, {})
+    assert [m["disable_notification"] for m in sent] == [False, True, True]
 
 
-def test_digest_names_failed_sources():
-    text = sink().render([opp()], STATS, {"lever": "HTTPError: 404"})
-    assert "sources failed: lever" in text
+def test_an_empty_day_is_silent_and_says_so(sent):
+    sink().deliver([], STATS, {})
+    [only] = sent
+    assert "Nothing worth applying to" in only["text"]
+    assert only["disable_notification"] is True
 
 
-def test_digest_survives_an_empty_run():
-    text = sink().render([], STATS, {})
-    assert "no new matches" in text
+def test_a_deadline_still_makes_a_sound_on_a_day_without_picks(sent):
+    sink().deliver([alert()], STATS, {})
+    assert sent[0]["disable_notification"] is False
 
 
-def test_titles_with_html_are_escaped():
-    text = sink().render([opp(title="C++ & <script>alert(1)</script> Engineer")], STATS, {})
-    assert "<script>" not in text
-    assert "&lt;script&gt;" in text
-    assert "C++ &amp;" in text
+def test_cards_already_sent_are_recorded_when_a_later_one_fails(monkeypatch):
+    done, calls = [], []
+
+    def call(token, method, payload):
+        calls.append(payload)
+        if len(calls) == 3:
+            raise telegram.TelegramError(method, 500)
+
+    monkeypatch.setattr(telegram, "call", call)
+    first, second = opp(), opp(org="Wise")
+    with pytest.raises(telegram.TelegramError):
+        sink().deliver([first, second], STATS, {}, on_sent=done.extend)
+    assert done == [first.fingerprint]
 
 
-def test_fingerprint_is_included_so_you_can_mark_it():
-    o = opp()
-    assert o.fingerprint in sink().render([o], STATS, {})
+def test_failed_sources_are_named_with_the_reason(sent):
+    sink().deliver([], STATS, {"lever": "no response from plaid"})
+    assert "lever: no response from plaid" in sent[0]["text"]
 
 
-def test_uncertain_sponsor_match_is_shown_rather_than_a_clean_tick():
-    o = opp()
-    o.enrichment["sponsor_relevant"] = ["GB"]
-    o.enrichment["sponsor_uncertain"] = ["GB≈Wise Payments Ltd (90%)"]
-    badge = sponsor_badge(o)
-    assert badge.startswith("⚠️ sponsor?")
-    assert "Wise Payments Ltd" in badge
+def test_saved_jobs_are_one_tap_away(sent):
+    sink().deliver([], {**STATS, "saved": 2}, {})
+    [[button]] = sent[0]["reply_markup"]["inline_keyboard"]
+    assert button == {"text": "⭐ Saved (2)", "callback_data": "saved"}
 
 
-def test_confirmed_sponsor_gets_a_clean_tick():
-    o = opp()
-    o.enrichment["sponsor_relevant"] = ["GB"]
-    o.enrichment["sponsor_uncertain"] = []
-    assert sponsor_badge(o) == "✅ sponsor: GB"
-
-
-def test_long_digests_are_chunked_under_the_telegram_limit():
-    items = [opp(title=f"Backend Engineer {i}", url=f"https://example.com/{i}") for i in range(200)]
-    text = sink().render(items, STATS, {})
+def test_long_summaries_are_chunked_without_losing_anything():
+    text = "\n".join(f"line {i} " + "x" * 50 for i in range(200))
     chunks = sink()._chunks(text)
-    assert len(chunks) > 1
-    assert all(len(c) <= LIMIT for c in chunks)
+    assert len(chunks) > 1 and all(len(c) <= LIMIT for c in chunks)
+    assert "\n".join(chunks) == text
 
 
-def test_chunking_never_drops_content():
-    items = [opp(title=f"Engineer {i}", url=f"https://example.com/{i}") for i in range(120)]
-    text = sink().render(items, STATS, {})
-    assert "\n".join(sink()._chunks(text)) == text
+def test_console_sink_prints_and_reports(capsys):
+    done = []
+    ConsoleSink().deliver([opp(), opp(kind=Kind.PHD, title="PhD student")], STATS, {}, done.extend)
+    out = capsys.readouterr().out
+    assert "Backend Engineer" in out and "PhD student" in out
+    assert len(done) == 2
 
 
-def test_digest_names_the_source_of_each_listing():
-    """A dozen sources of very different quality: knowing which one found a
-    listing is the fastest way to judge it, and to spot a source gone bad."""
-    text = sink().render([opp(source="jobtech-se")], STATS, {})
-    assert "via jobtech-se" in text
+def test_sponsor_badge_distinguishes_certain_from_uncertain():
+    o = opp()
+    o.enrichment = {"sponsor_relevant": ["GB"], "sponsor_uncertain": []}
+    assert sponsor_badge(o) == "✅ sponsor: GB"
+    o.enrichment["sponsor_uncertain"] = ["GB≈Wise Payments Ltd (90%)"]
+    assert sponsor_badge(o).startswith("⚠️ sponsor?")
 
 
 def test_ats_sources_show_the_provider_not_the_board():
-    from carodi.sinks.base import source_label
-
     assert source_label(opp(source="greenhouse:monzo")) == "greenhouse"
     assert source_label(opp(source="eures")) == "eures"

@@ -15,7 +15,7 @@ from time import mktime
 import feedparser
 
 from carodi.models import Kind, Opportunity
-from carodi.sources.ats import guess_kind, guess_remote, strip_html
+from carodi.sources.ats import MAX_DESCRIPTION, guess_kind, guess_remote, strip_html
 from carodi.sources.base import Source, register
 
 log = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ class Rss(Source):
                 url=entry.link,
                 location_raw=location,
                 remote=guess_remote(f"{location} {title}"),
-                description=strip_html(entry.get("summary", ""))[:4000],
+                description=strip_html(entry.get("summary", ""))[:MAX_DESCRIPTION],
                 posted_at=datetime.fromtimestamp(mktime(struct)) if struct else None,
                 tags=[t.term for t in entry.get("tags", []) if getattr(t, "term", None)],
             )
@@ -132,7 +132,7 @@ class JsonBoard(Source):
                 url=url,
                 location_raw=location,
                 remote=guess_remote(location or "remote"),
-                description=strip_html(str(item.get(self.fields["description"]) or ""))[:4000],
+                description=strip_html(str(item.get(self.fields["description"]) or ""))[:MAX_DESCRIPTION],
                 tags=[str(t) for t in tags] if isinstance(tags, list) else [],
             )
 
@@ -206,5 +206,5 @@ class HnWhoIsHiring(Source):
                 url=f"https://news.ycombinator.com/item?id={hit['objectID']}",
                 location_raw=head[2].strip()[:120] if len(head) > 2 else "",
                 remote=guess_remote(text[:400]),
-                description=text[:4000],
+                description=text[:MAX_DESCRIPTION],
             )

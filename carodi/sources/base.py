@@ -85,11 +85,14 @@ class MultiSource(Source):
     """
 
     def fetch(self) -> Iterator[Opportunity]:
+        #: Read by the runner, so a dead board is named in the digest.
+        self.failures: list[str] = []
         for target in self.targets():
             try:
                 yield from self.fetch_one(target)
             except Exception as exc:  # noqa: BLE001 - deliberate per-target isolation
                 log.warning("%s: target %r failed: %s", self.name, target, exc)
+                self.failures.append(str(target))
 
     @abstractmethod
     def targets(self) -> Iterable[str]: ...

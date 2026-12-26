@@ -12,12 +12,22 @@ ever reorder what has already passed reject(), never overrule it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from carodi.models import Kind, Opportunity, Remote
+from carodi.pipeline import language
 from carodi.pipeline.matching import find_phrase, matches, normalize_text
+
+
+#: Titles that state the level outright, whatever a model made of the body.
+_EARLY_CAREER = re.compile(
+    r"\b(junior|jr|graduate|grad|trainee|traineeship|entry[- ]level|early careers?|intern|interns|internship"
+    r"|stagiaire|débutant)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -26,6 +36,7 @@ class Verdict:
     score: float = 0.0
     reasons: list[str] = field(default_factory=list)
     rejected_by: str | None = None
+    held: str | None = None
 
 
 def country_codes(values: list, field: str) -> set[str]:
@@ -80,12 +91,17 @@ class Rules:
             hard.get("sponsor_required_countries", ["GB", "NL"]),
             "hard_filters.sponsor_required_countries",
         )
+        self.languages = {
+            str(c).casefold() for c in (profile.get("identity", {}).get("languages") or [])
+        }
+        self.exclude_phrases_us = hard.get("exclude_phrases_us", [])
         self.exclude_phrases = hard.get("exclude_phrases", [])
         self.exclude_titles = hard.get("exclude_titles", [])
         self.max_age_days = hard.get("max_age_days", 45)
 
         kw = profile.get("keywords", {})
         self.must_any = kw.get("must_any", [])
+        self.phd_fields = kw.get("phd_fields", [])
         # "title" checks the job title only; "all" also reads the description.
         # Titles are far more honest -- descriptions list every technology the
         # company has ever touched, so "all" lets non-engineering roles through.
@@ -95,6 +111,7 @@ class Rules:
 
         scoring = profile.get("scoring", {})
         self.threshold = float(scoring.get("threshold", 4))
+        self.phd_bonus = float(scoring.get("phd_bonus", 0))
         self.sponsor_bonus = float(scoring.get("sponsor_bonus", 5))
 
         # Being a target country is not one thing. A role in a country with a
@@ -150,6 +167,18 @@ class Rules:
             return f"excluded title ({hit})"
         if hit := find_phrase(hay, self.exclude_phrases):
             return f"excluded phrase ({hit})"
+
+        # Export-control boilerplate names citizens and permanent residents in
+        # the London and Berlin postings of every US company, so these phrases
+        # only disqualify a role that is in the US.
+        if opp.countries == ["US"] and (hit := find_phrase(hay, self.exclude_phrases_us)):
+            return f"excluded phrase ({hit})"
+
+        if opp.kind is Kind.PHD and self.phd_fields:
+            # Substring, not whole word: Swedish and German compound freely.
+            if not any(f in title for f in map(normalize_text, self.phd_fields)):
+                return "PhD outside your field"
+            return self._reject_on_geography(opp)
 
         scope = opp.title_haystack() if self.must_any_scope == "title" else hay
         if self.must_any and not find_phrase(scope, self.must_any):
@@ -239,6 +268,10 @@ class Rules:
             note = f"+{weight:g} {where}" if weight else f"+0 {where} (in scope, unweighted)"
             reasons.append(note)
 
+        if opp.kind is Kind.PHD and self.phd_bonus:
+            score += self.phd_bonus
+            reasons.append(f"+{self.phd_bonus:g} PhD position")
+
         if opp.kind is Kind.INTERNSHIP and not matches(hay, "internship"):
             score += 1
             reasons.append("+1 internship role")
@@ -326,6 +359,39 @@ class Rules:
 
         return score, reasons
 
+    # -- worth your time? ------------------------------------------------------
+
+    def hold(self, opp: Opportunity, expect_facts: bool = False) -> str | None:
+        """Why an eligible role should be held back from the digest, or None.
+
+        reject() asks whether you may take the job; this asks whether applying
+        would be a wasted evening. Holding is not rejecting: the role is stored
+        with its reason and can be browsed, so a misread costs you a glance at
+        /held rather than an opportunity.
+        """
+        facts = opp.enrichment.get("llm")
+        facts = facts if isinstance(facts, dict) else {}
+
+        text = f"{opp.title}. {opp.description}"
+        if needs := language.missing(text, facts.get("required_languages"), self.languages):
+            return f"needs {', '.join(needs)}"
+        if facts.get("sponsorship") == "denied":
+            return "no visa sponsorship"
+        if facts.get("requires_local_status"):
+            return "needs work rights you lack"
+
+        years = facts.get("min_years_experience")
+        if isinstance(years, int) and years > self.llm_years_allowed:
+            return f"asks for {years}+ years"
+
+        # The title settles the level for these, so a missing or doubtful
+        # reading of the body does not count against them.
+        if opp.kind in (Kind.INTERNSHIP, Kind.PHD) or _EARLY_CAREER.search(opp.title):
+            return None
+        if facts:
+            return None if facts.get("is_entry_level") else "not entry level"
+        return "not read yet" if expect_facts else None
+
     def evaluate(self, opp: Opportunity, enrich: Callable | None = None) -> Verdict:
         if reason := self.reject(opp):
             return Verdict(passed=False, rejected_by=reason)
@@ -348,4 +414,5 @@ class Rules:
                 passed=False, score=score, reasons=reasons,
                 rejected_by=f"score {score:g} below threshold {self.threshold:g}",
             )
-        return Verdict(passed=True, score=score, reasons=reasons)
+        held = self.hold(opp, expect_facts=enrich is not None)
+        return Verdict(passed=True, score=score, reasons=reasons, held=held)

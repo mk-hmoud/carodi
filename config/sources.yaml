@@ -1,7 +1,8 @@
 settings:
   db_path: data/carodi.db
-  digest_limit: 20
-  telegram_disable_preview: true
+  # Picks per day, at most. Deadline alerts come on top. Fewer is normal: the
+  # digest sends what is worth applying to and does not pad.
+  digest_limit: 5
 
   # Reads job descriptions and extracts structured facts the regexes get wrong:
   # whether sponsorship is genuinely offered or denied, real years-of-experience
@@ -38,10 +39,10 @@ settings:
     # about two minutes.
     requests_per_minute: 15
 
-    # Attempts per run, not successes. Well inside 500/day, and enough to clear
-    # the whole backlog in one morning. Results cache forever, so steady state
-    # is only genuinely new postings -- a couple of dozen a day.
-    max_per_run: 80
+    # Attempts per run, not successes. Well inside 500/day, about 15 minutes at
+    # this pace, and spent on the best-scoring roles first. Results are cached,
+    # so steady state is only new postings -- a couple of dozen a day.
+    max_per_run: 200
 
     # Extraction is not a reasoning task, so thinking tokens are spend for no
     # gain -- but some models reject a zero budget, and the enricher drops the
@@ -109,12 +110,10 @@ sources:
         - awin
         - baringa
         - captify
-        - clickhouse
         - cloudflare
         - databricks
         - datadog
         - dept
-        - doctolib
         - dominodatalab
         - dotmatics
         - duettoresearch
@@ -126,8 +125,6 @@ sources:
         - heliosx
         - hellofresh
         - jetbrains
-        - kaluza
-        - kayak
         - liberis
         - monzo
         - nebius
@@ -156,10 +153,8 @@ sources:
     params:
       name: lever
       boards:
-        - spotify
         - pigment
         - trendyol
-        - plaid
 
   # Ashby and Lever do not declare a company name, so `discover` could not
   # auto-verify these -- each was confirmed by eye against the register match
@@ -171,8 +166,6 @@ sources:
       boards:
         - ramp
         - linear
-        - vercel
-        - deel
         - posthog
         - openai
         - snowflake
@@ -188,7 +181,6 @@ sources:
         - statista
         - allica-bank
         - sosafe
-        - choco
         - cuspai
         - aptura
 
@@ -231,16 +223,22 @@ sources:
         - software engineer
         - software developer
         - backend
-        - utvecklare          # Swedish postings often use only the local term
-        - systemutvecklare
         - embedded
+        # Swedish PhDs are salaried jobs, advertised here, and mostly in English.
+        - PhD student computer science
+        - PhD student robotics
+        - doktorand datavetenskap
       limit: 100
 
   # Germany's Bundesagentur für Arbeit -- the largest German job database,
   # open with no registration. Note /pc/v6/: the same documented header returns
   # 403 on v4, which reads like the whole API is gated when it is not.
+  #
+  # Off: it returns no description, so nothing can tell which roles need German
+  # or years of experience. It was a quarter of all matches and unreadable.
+  # EURES covers Germany with full text.
   - type: arbeitsagentur
-    enabled: true
+    enabled: false
     params:
       name: arbeitsagentur-de
       queries: [Softwareentwickler, Software Engineer, Backend, Embedded]
@@ -264,7 +262,11 @@ sources:
         - software engineer
         - backend developer
         - embedded software
-      countries: ["DE", "NL", "SE", "IE", "DK", "FI", "AT", "BE", "PT", "ES", "PL", "CZ"]
+        - graduate software engineer
+        - software engineer internship
+        - développeur logiciel
+        - PhD computer science
+      countries: ["DE", "NL", "SE", "IE", "DK", "FI", "AT", "BE", "FR", "LU", "PT", "ES", "PL", "CZ"]
       pages: 2
       per_page: 50
 

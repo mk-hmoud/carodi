@@ -9,6 +9,8 @@ identity:
   # Cyprus is EET/EEST. Boards that state a remote role's permitted timezone
   # band numerically let carodi tell "remote" from "remote, US hours".
   utc_offsets: [2, 3]
+  # Languages you can work in. A role needing any other is held back, not sent.
+  languages: [en, fr, tr, ar]
 
 # Onsite roles outside this list are rejected outright; everything on it is
 # ranked by scoring.country_bonus below. Membership answers "should I ever see
@@ -75,6 +77,11 @@ hard_filters:
     - praktikant
     - duales studium
     - ausbildung
+    # The French equivalent: needs a place at a French school.
+    - alternance
+    - alternant
+    - alternante
+    - apprentissage
     # Functions that are not yours. must_any should catch these now, but a
     # title like "Sales Engineer" carries a field word by accident.
     - sales
@@ -89,18 +96,24 @@ hard_filters:
   # Phrases that reliably mean "you specifically cannot take this job".
   exclude_phrases:
     - security clearance
-    - us citizen
-    - us citizenship
     - citizens only
-    - permanent resident
-    - green card
-    - must be authorized to work
     - no visa sponsorship
     - visa sponsorship is not available
     - unable to sponsor
     - not able to sponsor
     - active clearance
     - polygraph
+
+  # Checked only when the role is in the US. Elsewhere these words are
+  # export-control boilerplate, not a requirement.
+  exclude_phrases_us:
+    - us citizen
+    - u.s. citizen
+    - us citizenship
+    - u.s. citizenship
+    - permanent resident
+    - green card
+    - must be authorized to work
 
 keywords:
   # Where must_any is checked. "title" is strongly recommended: job descriptions
@@ -144,6 +157,45 @@ keywords:
     - softwareentwickler        # German postings rarely say "software engineer"
     - softwareentwicklung
     - informatik
+    - software engineers
+    - software developers
+    - software development engineer
+    - software development
+    - programmer
+    - graduate engineer
+    - cloud engineer
+    - ml intern
+    - ai engineer
+    - robotics engineer
+    - computer vision
+    - développeur
+    - développeuse
+    - ingénieur logiciel
+    - ingénieur développement
+    - ingénieur systèmes embarqués
+    - logiciel embarqué
+
+  # What makes a PhD position yours. Matched anywhere in the title, inside words
+  # too, because Swedish and German write "datavetenskap" as one word.
+  phd_fields:
+    - comput
+    - software
+    - robot
+    - artificial intelligence
+    - artificiell intelligens
+    - machine learning
+    - maskininlärning
+    - deep learning
+    - data science
+    - datavetenskap
+    - informati
+    - embedded
+    - cyber
+    - electronic systems
+    - autonom
+    - distributed
+    - wireless
+    - internet of things
 
   # Weights are arbitrary; only their ratios matter. Edit freely.
   # Matched against the whole posting, punctuation intact — "c++" and "node.js"
@@ -154,9 +206,8 @@ keywords:
     internship: 5
     junior: 4
     entry level: 4
-    visa sponsorship: 6
-    relocation: 5
-    relocation package: 5
+    # No visa or relocation words here: "we do not offer visa sponsorship"
+    # contains them too. The LLM stage reads which way it is meant.
     blue card: 6
     skilled worker: 4
     python: 3
@@ -259,6 +310,9 @@ scoring:
   timezone_excluded: -8
 
   sponsor_bonus: 5
+
+  # PhD titles match few of the keywords above, so they need a base of their own.
+  phd_bonus: 5
 
   # Facts read out of the posting text by the LLM stage. Score adjustments
   # only -- never rejections. See carodi/enrich_llm.py.

@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 
 from carodi.models import Opportunity
-from carodi.store import Store
 
 
 class Sink(ABC):
     name: str
 
     @abstractmethod
-    def deliver(self, items: list[Opportunity], accountability: dict, errors: dict) -> None: ...
+    def deliver(
+        self, items: list[Opportunity], accountability: dict, errors: dict,
+        on_sent: Callable[[list[str]], None] = lambda fingerprints: None,
+    ) -> None:
+        """Send the digest, reporting fingerprints to `on_sent` as they go out."""
 
 
 def group_by_kind(items: list[Opportunity]) -> dict[str, list[Opportunity]]:
@@ -18,7 +22,7 @@ def group_by_kind(items: list[Opportunity]) -> dict[str, list[Opportunity]]:
     for opp in items:
         groups.setdefault(str(opp.kind), []).append(opp)
     # Deadlines first: they are the only items that expire.
-    order = ["scholarship", "fellowship", "internship", "job"]
+    order = ["scholarship", "fellowship", "phd", "internship", "job"]
     return {k: groups[k] for k in order if k in groups}
 
 
@@ -57,12 +61,8 @@ def location_line(opp: Opportunity) -> str:
     return " · ".join(b for b in bits if b)
 
 
-def accountability_line(stats: Store | dict) -> str:
-    s = stats if isinstance(stats, dict) else {}
-    delivered = s.get("delivered", 0)
-    applied = s.get("applied", 0)
-    undecided = s.get("undecided", 0)
-    days = s.get("days", 30)
+def accountability_line(stats: dict) -> str:
     return (
-        f"Last {days}d: {delivered} delivered · {applied} applied · {undecided} still undecided"
+        f"Last {stats.get('days', 30)} days: {stats.get('delivered', 0)} picks sent · "
+        f"{stats.get('applied', 0)} applied · {stats.get('saved', 0)} saved"
     )

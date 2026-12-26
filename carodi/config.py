@@ -55,4 +55,4 @@ class Config:
 
     @property
     def digest_limit(self) -> int:
-        return int(self.settings.get("digest_limit", 20))
+        return int(self.settings.get("digest_limit", 5))

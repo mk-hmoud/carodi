@@ -44,7 +44,11 @@ _QUOTA_MARKERS = ("RESOURCE_EXHAUSTED", "429", "quota")
 #: version are treated as misses: a row extracted before a field existed cannot
 #: answer for it, and reading a missing key as False would look exactly like a
 #: confident "no" rather than "never asked".
-EXTRACTION_SCHEMA_VERSION = 2
+EXTRACTION_SCHEMA_VERSION = 3
+
+#: Oldest schema still worth using when today's quota cannot cover a re-read.
+#: Version 2 lacks only the language and summary fields, and both have fallbacks.
+USABLE_SCHEMA_VERSION = 2
 
 
 def _is_quota_error(exc: Exception) -> bool:
@@ -112,11 +116,18 @@ class Extraction(BaseModel):
     )
     salary_min: int | None = Field(default=None, description="Annual minimum, if stated.")
     salary_currency: str | None = Field(default=None, description="ISO 4217, e.g. EUR.")
-    one_line_fit: str = Field(
+    required_languages: list[str] = Field(
         description=(
-            "One sentence, max 20 words, on why this role does or does not suit a "
-            "graduating computer engineering master's student who needs visa "
-            "sponsorship. Be blunt about mismatches."
+            "ISO 639-1 codes of the human languages the job requires, e.g. ['en', 'de']. "
+            "Include the language the posting is written in unless it says the working "
+            "language is different. Leave out languages described as a plus or optional."
+        )
+    )
+    summary: str = Field(
+        description=(
+            "Max 25 words, in English: what this person would actually build or "
+            "research, and with which main technologies. Concrete, no marketing "
+            "language, no verdict on the candidate."
         )
     )
 
@@ -145,7 +156,7 @@ class LlmEnricher:
         max_per_run: int = 40,
         requests_per_minute: int = 15,
         safety: float = 1.15,
-        max_chars: int = 6000,
+        max_chars: int = 12_000,
         disable_thinking: bool = True,
     ):
         if not api_key:
@@ -254,6 +265,10 @@ class LlmEnricher:
             opp.enrichment["llm"] = cached
             self.cached += 1
             return
+
+        # Until the posting is re-read, an older extraction beats none.
+        if stale := self.store.cached_extraction(opp.fingerprint, USABLE_SCHEMA_VERSION):
+            opp.enrichment["llm"] = stale
 
         if self.halted:
             self.skipped += 1

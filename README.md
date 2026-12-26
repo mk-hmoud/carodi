@@ -112,46 +112,53 @@ export CARODI_TELEGRAM_CHAT_ID=...   # message the bot, then check getUpdates
 carodi run
 ```
 
-One digest message per run, chunked to Telegram's size limit — not one message
-per match, which is how you learn to mute a bot.
+Each morning you get one short summary, then a card for each pick, with its own
+buttons. Only the summary makes a sound, and an empty day is silent.
 
-## Did you actually apply?
+- **✅ Applied / ⭐ Save / 👎 No** act on that job, and the card shrinks to one
+  line. Every tap can be undone.
+- **👎 No** then offers a reason. It's optional. *Never this employer* is the one
+  that changes what you see.
 
-The known way this project dies is that it delivers forty excellent matches a
-day and you apply to none of them. Discovery is rarely the real bottleneck.
+| command | |
+|---|---|
+| `/picks` | five more open matches you haven't decided on |
+| `/saved` | jobs you saved |
+| `/held` | what was held back, and why |
+| `/stats` | what you were sent and what you did about it |
 
-So every digest ends with a **Triage** button. Tapping it opens one match at a
-time — title, employer, sponsor status, a link straight to the posting — with
-**Applied**, **Not for me** and **Later**. Each tap edits the same message in
-place, so triaging twenty matches costs one notification rather than twenty.
+Buttons and commands need the bot running (`carodi bot`, or
+`carodi-bot.service` when deployed). The digest arrives without it.
 
-That needs the bot running to receive taps:
+## Five picks, not twenty matches
+
+The first version sent the top twenty every day. In four and a half months it
+delivered 2,668 jobs and got no applications: most were roles its own LLM stage
+had already read and called unsuitable. So matching now has three outcomes:
+
+| | |
+|---|---|
+| **rejected** | you can't take it: wrong field, wrong country, no sponsor licence |
+| **held** | you could apply, but it would waste an evening |
+| **pick** | worth applying to; the best `digest_limit` go out each day |
+
+A role is held when it needs a language you don't speak (`identity.languages`),
+asks for too much experience, rules out sponsorship, or hasn't been read yet.
+Held roles are kept with their reason, because the reading is sometimes wrong.
+
+Picks are not padded: a day with two gets two. Each kind (job, internship, PhD)
+gets a place when it has a match, and one employer gets at most two. A posting
+no source has returned for two days counts as closed and is not sent.
+
+Deadline alerts come on top of the limit, and always go out.
+
+From the terminal:
 
 ```bash
-carodi bot            # long-polls for button presses; runs until stopped
-carodi bot --once     # drain whatever is pending and exit
-```
-
-Deployed as `carodi-bot.service` alongside the timer (see below). Actions are
-keyed by fingerprint rather than list position, so a button on yesterday's card
-can never resolve whatever now happens to sit at that index.
-
-The terminal is still there if you prefer it:
-
-```bash
-carodi open                              # delivered, still undecided
+carodi open                              # open picks you haven't decided on
 carodi mark af31beef7ef1798a applied
 carodi mark 267130524de43755 skipped --note "no sponsorship"
 ```
-
-Every digest footer then reads:
-
-```
-Last 30d: 62 delivered · 3 applied · 47 still undecided
-```
-
-That number is the point of the feature. A decision survives the posting being
-re-scraped, so nothing you have already judged comes back.
 
 ## Running with Docker
 
@@ -237,9 +244,9 @@ to exercise a live source by hand.
 
 ## What is deliberately not here
 
-- **No LLM scoring.** The rules are deterministic and testable. When you add a
-  model, it goes *after* `reject()` and only reorders what already passed —
-  it must never overrule hard eligibility.
+- **No LLM decisions.** The model reads postings and reports facts; the rules
+  decide what they mean. It can get a role held back, where you can still see
+  it, but it can never reject one or rescue one that was rejected.
 - **No web UI, no accounts, no multi-tenancy.** One user: you.
 - **No scraping of LinkedIn/Indeed.** They fight scrapers, and you would spend
   all your time on proxies instead of on the filter.

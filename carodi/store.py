@@ -14,7 +14,8 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from carodi.models import Kind, Opportunity, Remote
+from carodi.models import Kind, Opportunity, Remote, org_key
+from carodi.picks import select_picks
 
 
 def to_opportunity(row: sqlite3.Row) -> Opportunity:
@@ -34,6 +35,7 @@ def to_opportunity(row: sqlite3.Row) -> Opportunity:
         remote=Remote(row["remote"]),
         deadline=date.fromisoformat(row["deadline"]) if row["deadline"] else None,
         curated=bool(row["curated"]),
+        held=row["held_reason"],
         score=row["score"] or 0.0,
         reasons=json.loads(row["reasons"] or "[]"),
         enrichment=json.loads(row["enrichment"] or "{}"),
@@ -59,7 +61,12 @@ CREATE TABLE IF NOT EXISTS opportunities (
     notified_at   TEXT,
     status        TEXT NOT NULL DEFAULT 'new',
     note          TEXT,
-    curated       INTEGER NOT NULL DEFAULT 0
+    curated       INTEGER NOT NULL DEFAULT 0,
+    tier          TEXT NOT NULL DEFAULT '',   -- 'pick', 'held', or '' (never judged)
+    held_reason   TEXT,
+    picked_at     TEXT,                       -- when it was sent to you as a pick
+    decided_at    TEXT,
+    skip_reason   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_status     ON opportunities(status);
 CREATE INDEX IF NOT EXISTS idx_notified   ON opportunities(notified_at);
@@ -124,10 +131,27 @@ CREATE TABLE IF NOT EXISTS llm_extractions (
 MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("llm_extractions", "schema_version", "schema_version INTEGER NOT NULL DEFAULT 1"),
     ("opportunities", "curated", "curated INTEGER NOT NULL DEFAULT 0"),
+    ("opportunities", "tier", "tier TEXT NOT NULL DEFAULT ''"),
+    ("opportunities", "held_reason", "held_reason TEXT"),
+    ("opportunities", "picked_at", "picked_at TEXT"),
+    ("opportunities", "decided_at", "decided_at TEXT"),
+    ("opportunities", "skip_reason", "skip_reason TEXT"),
 )
 
-#: Terminal states -- these never reappear in a digest.
-DECIDED = ("applied", "skipped")
+#: A posting no source has returned for this long is treated as closed. More than
+#: one day, so a single failed fetch does not empty the list.
+LIVE_DAYS = 2
+
+#: Eligible, judged worth applying to, still open, and not decided on.
+_OPEN_PICK = (
+    "tier = 'pick' AND curated = 0 AND status IN ('new', 'notified') "
+    "AND last_seen >= :live AND (deadline IS NULL OR deadline >= :today)"
+)
+
+
+def _window() -> dict[str, str]:
+    live = datetime.now() - timedelta(days=LIVE_DAYS)
+    return {"live": live.isoformat(timespec="seconds"), "today": date.today().isoformat()}
 
 
 class Store:
@@ -175,10 +199,10 @@ class Store:
             # Refresh the score but never touch status/notified_at -- a decision
             # you already made must survive the job being re-scraped.
             self.conn.execute(
-                "UPDATE opportunities SET last_seen = ?, score = ?, reasons = ?, enrichment = ? "
-                "WHERE fingerprint = ?",
+                "UPDATE opportunities SET last_seen = ?, score = ?, reasons = ?, enrichment = ?, "
+                "tier = ?, held_reason = ? WHERE fingerprint = ?",
                 (now, opp.score, json.dumps(opp.reasons), json.dumps(opp.enrichment, default=str),
-                 opp.fingerprint),
+                 "held" if opp.held else "pick", opp.held, opp.fingerprint),
             )
             return False
 
@@ -186,14 +210,15 @@ class Store:
             """INSERT INTO opportunities (
                    fingerprint, source, kind, title, org, url, location_raw, countries,
                    remote, deadline, score, reasons, enrichment, first_seen, last_seen,
-                   curated)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   curated, tier, held_reason)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 opp.fingerprint, opp.source, str(opp.kind), opp.title, opp.org, str(opp.url),
                 opp.location_raw, json.dumps(opp.countries), str(opp.remote),
                 opp.deadline.isoformat() if opp.deadline else None,
                 opp.score, json.dumps(opp.reasons),
                 json.dumps(opp.enrichment, default=str), now, now, int(opp.curated),
+                "held" if opp.held else "pick", opp.held,
             ),
         )
         return True
@@ -202,18 +227,27 @@ class Store:
         self.conn.commit()
 
     def mark_notified(self, fingerprints: Iterable[str]) -> None:
+        """Record that these were sent to you as picks."""
         now = datetime.now().isoformat(timespec="seconds")
         self.conn.executemany(
-            "UPDATE opportunities SET notified_at = ?, status = 'notified' "
-            "WHERE fingerprint = ? AND notified_at IS NULL",
-            [(now, fp) for fp in fingerprints],
+            "UPDATE opportunities SET picked_at = COALESCE(picked_at, :now), "
+            "notified_at = COALESCE(notified_at, :now), "
+            "status = CASE status WHEN 'new' THEN 'notified' ELSE status END "
+            "WHERE fingerprint = :fp",
+            [{"now": now, "fp": fp} for fp in fingerprints],
         )
         self.conn.commit()
 
-    def set_status(self, fingerprint: str, status: str, note: str | None = None) -> bool:
+    def set_status(
+        self, fingerprint: str, status: str, note: str | None = None,
+        skip_reason: str | None = None,
+    ) -> bool:
+        """Record a decision. Setting 'notified' undoes one."""
+        decided = None if status == "notified" else datetime.now().isoformat(timespec="seconds")
         cur = self.conn.execute(
-            "UPDATE opportunities SET status = ?, note = COALESCE(?, note) WHERE fingerprint = ?",
-            (status, note, fingerprint),
+            "UPDATE opportunities SET status = ?, note = COALESCE(?, note), decided_at = ?, "
+            "skip_reason = ? WHERE fingerprint = ?",
+            (status, note, decided, skip_reason, fingerprint),
         )
         self.conn.commit()
         return cur.rowcount > 0
@@ -235,57 +269,88 @@ class Store:
 
     # -- reading --------------------------------------------------------------
 
-    def undelivered(self, limit: int = 25) -> list[Opportunity]:
-        """Every pending deadline alert, then the best `limit` other matches.
+    def undelivered(self, limit: int = 5) -> list[Opportunity]:
+        """Every pending deadline alert, then the best `limit` picks not yet sent.
 
-        Curated alerts sit outside the limit: they score far below a good job,
-        so ranking them together held them back until the deadline had passed.
-        Anything already past its deadline is left out.
-
-        The digest must be built from this rather than from "what the funnel
-        found this run". If a run stores matches and then fails before
-        delivering -- a missing token, a Telegram outage, a killed process --
-        those rows keep notified_at NULL but stop being newly-seen, so keying
-        the digest off novelty would strand them forever.
+        Built from the store rather than from "what this run found", so a run
+        that fails before delivering strands nothing. Picks also draw on older
+        roles that are still open: a good one crowded out on a busy day gets its
+        turn on a quiet one.
         """
-        pending = (
-            "SELECT * FROM opportunities WHERE notified_at IS NULL "
-            "AND (deadline IS NULL OR deadline >= ?) AND curated = ? "
-        )
-        today = date.today().isoformat()
-        curated = self.conn.execute(pending + "ORDER BY deadline", (today, 1)).fetchall()
-        ranked = self.conn.execute(
-            pending + "ORDER BY score DESC, first_seen DESC LIMIT ?", (today, 0, limit)
+        window = _window()
+        alerts = self.conn.execute(
+            "SELECT * FROM opportunities WHERE curated = 1 AND notified_at IS NULL "
+            "AND (deadline IS NULL OR deadline >= :today) ORDER BY deadline", window,
         ).fetchall()
-        return [to_opportunity(r) for r in (*curated, *ranked)]
+        rows = self.conn.execute(
+            f"SELECT * FROM opportunities WHERE {_OPEN_PICK} AND picked_at IS NULL "
+            "ORDER BY score DESC, first_seen DESC", window,
+        ).fetchall()
+        picks = select_picks([to_opportunity(r) for r in rows], limit)
+        return [to_opportunity(r) for r in alerts] + picks
+
+    def get(self, fingerprint: str) -> Opportunity | None:
+        row = self.conn.execute(
+            "SELECT * FROM opportunities WHERE fingerprint = ?", (fingerprint,)
+        ).fetchone()
+        return to_opportunity(row) if row else None
+
+    def undecided(self, limit: int = 50) -> list[Opportunity]:
+        """Open picks you have not decided on, whether or not they were sent."""
+        return self._list(_OPEN_PICK, limit)
+
+    def sent_as_picks(self) -> set[str]:
+        rows = self.conn.execute(
+            "SELECT fingerprint FROM opportunities WHERE picked_at IS NOT NULL"
+        )
+        return {r["fingerprint"] for r in rows}
+
+    def saved(self, limit: int = 50) -> list[Opportunity]:
+        return self._list("status = 'saved'", limit)
+
+    def held(self, limit: int = 10) -> list[Opportunity]:
+        """Open roles kept out of the digest, best first, with their reasons."""
+        return self._list(
+            "tier = 'held' AND status IN ('new', 'notified') AND last_seen >= :live", limit
+        )
+
+    def _list(self, where: str, limit: int) -> list[Opportunity]:
+        rows = self.conn.execute(
+            f"SELECT * FROM opportunities WHERE {where} "
+            "ORDER BY score DESC, fingerprint ASC LIMIT :limit",
+            {**_window(), "limit": limit},
+        ).fetchall()
+        return [to_opportunity(r) for r in rows]
+
+    def blocked_orgs(self) -> set[str]:
+        """Employers you have said never to show again."""
+        rows = self.conn.execute(
+            "SELECT DISTINCT org FROM opportunities WHERE skip_reason = 'company'"
+        )
+        return {org_key(r["org"]) for r in rows}
 
     def accountability(self, days: int = 30) -> dict:
-        """The uncomfortable numbers that go in the digest footer."""
+        """What you were sent and what you did about it."""
         since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
         row = self.conn.execute(
-            """SELECT
-                 COUNT(*) FILTER (WHERE notified_at >= ?)                        AS delivered,
-                 COUNT(*) FILTER (WHERE status = 'applied' AND first_seen >= ?)  AS applied,
-                 COUNT(*) FILTER (WHERE status = 'skipped' AND first_seen >= ?)  AS skipped,
-                 COUNT(*) FILTER (WHERE status = 'notified' AND notified_at >= ?) AS undecided
+            f"""SELECT
+                 COUNT(*) FILTER (WHERE picked_at >= :since)                         AS delivered,
+                 COUNT(*) FILTER (WHERE status = 'applied' AND decided_at >= :since) AS applied,
+                 COUNT(*) FILTER (WHERE status = 'skipped' AND decided_at >= :since) AS skipped,
+                 COUNT(*) FILTER (WHERE status = 'saved')                            AS saved,
+                 COUNT(*) FILTER (WHERE {_OPEN_PICK})                                AS undecided,
+                 COUNT(*) FILTER (WHERE tier = 'held' AND last_seen >= :live)        AS held
                FROM opportunities""",
-            (since, since, since, since),
+            {**_window(), "since": since},
         ).fetchone()
         return {"days": days, **{k: row[k] for k in row.keys()}}
 
-    def undecided(self, limit: int = 50) -> list[Opportunity]:
-        """Delivered but not yet acted on, best first.
-
-        Ordering must be stable between calls: the triage flow navigates by
-        position in this list, so a reshuffle mid-session would jump you
-        around. Score then notified_at then fingerprint is fully determined.
-        """
+    def skip_reasons(self) -> dict[str, int]:
         rows = self.conn.execute(
-            "SELECT * FROM opportunities WHERE status = 'notified' "
-            "ORDER BY score DESC, notified_at DESC, fingerprint ASC LIMIT ?",
-            (limit,),
-        ).fetchall()
-        return [to_opportunity(r) for r in rows]
+            "SELECT skip_reason, COUNT(*) AS n FROM opportunities "
+            "WHERE status = 'skipped' AND skip_reason IS NOT NULL GROUP BY 1 ORDER BY n DESC"
+        )
+        return {r["skip_reason"]: r["n"] for r in rows}
 
     # -- employer harvest -----------------------------------------------------
 
@@ -416,10 +481,3 @@ class Store:
 
     def count_extractions(self) -> int:
         return int(self.conn.execute("SELECT COUNT(*) FROM llm_extractions").fetchone()[0])
-
-    def count_undecided(self) -> int:
-        return int(
-            self.conn.execute(
-                "SELECT COUNT(*) FROM opportunities WHERE status = 'notified'"
-            ).fetchone()[0]
-        )

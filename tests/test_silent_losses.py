@@ -73,11 +73,14 @@ def test_different_roles_are_not_merged(a, b):
     [
         (("Software Engineer", "London"), ("Software Engineer", "London, United Kingdom")),
         (("Software Engineer", "London, UK"), ("Software Engineer (London)", "London, UK")),
+        (("Software Engineer", "SE"), ("Software Engineer", "Örebro, Sweden")),
         (("Sr. Software Engineer", "Berlin"), ("Senior Software Engineer", "Berlin, Germany")),
     ],
 )
 def test_the_same_role_still_merges(a, b):
     items = [opp(*a), opp(*b)]
+    if a[1] == "SE":
+        items[0].countries = ["SE"]  # EURES states the code itself
     for o in items:
         geo.annotate(o)
     assert len(dedupe(items)) == 1

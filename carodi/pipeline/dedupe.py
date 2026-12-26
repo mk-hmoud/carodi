@@ -38,6 +38,9 @@ _LEVELS = frozenset(
 )
 _YEAR = re.compile(r"20\d\d")
 
+#: Placeholders the sources use when the employer is not named.
+_ANONYMOUS = frozenset({"", "unknown", "undisclosed employer"})
+
 #: Title words that say nothing about which job it is.
 _TITLE_NOISE = frozenset({"remote", "hybrid", "onsite", "m", "w", "f", "d", "x"})
 
@@ -76,6 +79,8 @@ def merge_variants(items: Iterable[Opportunity], title_threshold: int = 90) -> l
 def _same_role(a: Opportunity, b: Opportunity, threshold: int) -> bool:
     if a.curated or b.curated:
         return False  # each calendar entry is there because you put it there
+    if a.org_key in _ANONYMOUS:
+        return False  # two employers that both withheld their name
     if _levels(a.title) != _levels(b.title) or not _same_place(a, b):
         return False
     # token_sort, not token_set: token_set scores any subset at 100, so
@@ -102,7 +107,9 @@ def _same_place(a: Opportunity, b: Opportunity) -> bool:
     if uninformative_location(a.location_raw) or uninformative_location(b.location_raw):
         return True
     x, y = set(slug(a.location_raw).split()), set(slug(b.location_raw).split())
-    return x <= y or y <= x
+    # EURES gives only the country code, so "SE" has to match "Örebro, Sweden".
+    codes = {c.casefold() for c in a.countries}
+    return x <= y or y <= x or x <= codes or y <= codes
 
 
 def _merge(keep: Opportunity, drop: Opportunity) -> None:

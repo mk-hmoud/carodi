@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from carodi.models import Opportunity
 from carodi.sinks.base import (
     Sink,
@@ -16,7 +18,10 @@ class ConsoleSink(Sink):
 
     name = "console"
 
-    def deliver(self, items: list[Opportunity], accountability: dict, errors: dict) -> None:
+    def deliver(
+        self, items: list[Opportunity], accountability: dict, errors: dict,
+        on_sent: Callable[[list[str]], None] = lambda fingerprints: None,
+    ) -> None:
         if not items:
             print("no new matches")
         for kind, group in group_by_kind(items).items():
@@ -32,4 +37,5 @@ class ConsoleSink(Sink):
 
         print(f"\n{accountability_line(accountability)}")
         for label, err in errors.items():
-            print(f"  ! source {label} failed: {err}")
+            print(f"  ! {label}: {err}")
+        on_sent([o.fingerprint for o in items])

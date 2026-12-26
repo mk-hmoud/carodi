@@ -34,6 +34,7 @@ class RunResult:
     passed: int = 0
     orgs_seen: int = 0
     new: list[Opportunity] = field(default_factory=list)
+    held: Counter = field(default_factory=Counter)
     rejections: Counter = field(default_factory=Counter)
     source_counts: Counter = field(default_factory=Counter)
     source_errors: dict[str, str] = field(default_factory=dict)
@@ -47,6 +48,7 @@ class RunResult:
             "orgs_seen": self.orgs_seen,
             "llm": self.llm_stats,
             "new": len(self.new),
+            "held": dict(self.held.most_common(12)),
             "top_rejections": dict(self.rejections.most_common(8)),
             "sources": dict(self.source_counts),
             "errors": self.source_errors,
@@ -99,6 +101,12 @@ class Funnel:
                 result.source_errors[label] = f"{type(exc).__name__}: {exc}"
                 continue
             result.source_counts[label] = len(produced)
+            if failures := getattr(source, "failures", None):
+                result.source_errors[label] = f"no response from {', '.join(failures)}"
+            elif not produced and type_name != "deadlines":
+                # A source that quietly returns nothing looks exactly like a
+                # quiet day, so say so. The calendar is often legitimately empty.
+                result.source_errors[label] = "returned nothing"
             items.extend(produced)
             log.info("source %s produced %d items", label, len(produced))
         return items
@@ -127,6 +135,7 @@ class Funnel:
         # likely to reach the digest.
         eligible.sort(key=lambda o: self.rules.score(o)[0], reverse=True)
 
+        blocked = self.store.blocked_orgs()
         passed: list[Opportunity] = []
         for opp in merge_variants(eligible):
             # The enricher runs inside evaluate(), after reject() and before
@@ -140,6 +149,9 @@ class Funnel:
 
             opp.score = verdict.score
             opp.reasons = verdict.reasons
+            opp.held = "you ruled out this employer" if opp.org_key in blocked else verdict.held
+            if opp.held:
+                result.held[opp.held] += 1
             passed.append(opp)
         result.passed = len(passed)
 

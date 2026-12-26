@@ -20,6 +20,7 @@ class Kind(StrEnum):
     INTERNSHIP = "internship"
     SCHOLARSHIP = "scholarship"
     FELLOWSHIP = "fellowship"
+    PHD = "phd"
 
 
 class Remote(StrEnum):
@@ -84,6 +85,10 @@ class Opportunity(BaseModel):
     #: Hand-picked by you (the deadline calendar) rather than scraped. Curated
     #: entries skip the filter and are never crowded out of the digest.
     curated: bool = False
+
+    #: Why this is not worth your time, if it is not. Held roles are stored and
+    #: browsable (/held) but never sent.
+    held: str | None = None
 
     # Filled by the enrichment stage; sources must not set these.
     enrichment: dict[str, object] = Field(default_factory=dict)

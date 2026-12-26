@@ -67,7 +67,8 @@ def extraction(**kw) -> Extraction:
         is_entry_level=False,
         requires_local_status=False,
         remote_restricted_to=[],
-        one_line_fit="test",
+        required_languages=["en"],
+        summary="test",
     )
     return Extraction(**{**base, **kw})
 
