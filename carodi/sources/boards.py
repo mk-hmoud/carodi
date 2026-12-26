@@ -9,9 +9,12 @@ sponsor already qualify.
 from __future__ import annotations
 
 import json
+import logging
 import re
+import threading
+import time
 from collections.abc import Iterable, Iterator
-from datetime import datetime
+from datetime import date, datetime
 from xml.etree import ElementTree
 
 import feedparser
@@ -19,6 +22,8 @@ import feedparser
 from carodi.models import Opportunity, Remote
 from carodi.sources.ats import MAX_DESCRIPTION, _parse_dt, guess_kind, guess_remote, strip_html
 from carodi.sources.base import MultiSource, Source, register
+
+log = logging.getLogger(__name__)
 
 
 def clean(html: str) -> str:
@@ -82,60 +87,107 @@ class SmartRecruiters(MultiSource):
         return clean(" ".join((sections.get(k) or {}).get("text") or "" for k in wanted))
 
 
+class RateLimited(Exception):
+    """The server wants fewer requests than we have left to make."""
+
+
 @register("workday")
-class Workday(MultiSource):
+class Workday(Source):
     """Workday career sites. `boards` maps "tenant.wdN/site" to the employer.
 
     The site never states the employer's name, and the sponsor register is
     matched by name, so it has to be given.
+
+    Every employer sits behind one rate limit, and it is strict: from a server,
+    five requests are answered and the sixth is refused for minutes. So
+    `per_day` employers are read each day, in turn, `pause` seconds apart.
+    Twice `per_day` is the most to list: a job not seen for two days is taken
+    to be closed.
     """
 
     PAGE = 20  # the endpoint refuses more
+    COOL_DOWN = 45
 
-    def __init__(self, boards: dict[str, str], queries: list[str] | None = None,
-                 pages: int = 2, name: str = "workday"):
+    def __init__(self, boards: dict[str, str], query: str = "software intern",
+                 per_day: int = 5, pause: float = 10, minutes: float = 2,
+                 name: str = "workday"):
         self.name = name
         self.boards = boards
-        self.queries = queries or ["software intern"]
-        self.pages = pages
-
-    def targets(self) -> Iterable[str]:
-        return self.boards
+        self.query = query
+        self.per_day = per_day
+        self.pause = pause
+        self.minutes = minutes
+        self.failures: list[str] = []
+        self._lock = threading.Lock()
+        self._last = 0.0
+        self._stop_at = 0.0
+        self._refused = 0
 
     @staticmethod
     def _api(board: str) -> str:
         host, site = board.split("/")
         return f"https://{host}.myworkdayjobs.com/wday/cxs/{host.split('.')[0]}/{site}"
 
-    def fetch_one(self, board: str) -> Iterator[Opportunity]:
-        host, site = board.split("/")
-        seen: set[str] = set()
-        with self._client() as client:
-            for query in self.queries:
-                for page in range(self.pages):
-                    response = client.post(f"{self._api(board)}/jobs", json={
-                        "appliedFacets": {}, "limit": self.PAGE,
-                        "offset": page * self.PAGE, "searchText": query,
-                    })
+    def _ask(self, method: str, url: str, **kwargs) -> dict:
+        with self._lock, self._client() as client:
+            while True:
+                wait = max(self._last + self.pause - time.monotonic(), 0)
+                if self._refused >= 3 or time.monotonic() + wait > self._stop_at:
+                    raise RateLimited
+                time.sleep(wait)
+                response = client.request(method, url, **kwargs)
+                self._last = time.monotonic()
+                if response.status_code != 429:
+                    self._refused = 0
                     response.raise_for_status()
-                    rows = response.json().get("jobPostings") or []
-                    for row in rows:
-                        path, title = row.get("externalPath"), row.get("title")
-                        if not path or not title or path in seen:
-                            continue
-                        seen.add(path)
-                        location = self._location(row.get("locationsText") or "", path)
-                        yield Opportunity(
-                            source=self.name,
-                            kind=guess_kind(title),
-                            title=title,
-                            org=self.boards[board],
-                            url=f"https://{host}.myworkdayjobs.com/{site}{path}",
-                            location_raw=location,
-                            remote=guess_remote(location),
-                        )
-                    if len(rows) < self.PAGE:
-                        break
+                    return response.json()
+                self._refused += 1
+                self._last += self.COOL_DOWN
+
+    def _todays_boards(self, today: date) -> list[str]:
+        boards = list(self.boards)
+        start = today.toordinal() * self.per_day % len(boards)
+        return (boards[start:] + boards[:start])[: self.per_day]
+
+    def fetch(self) -> Iterator[Opportunity]:
+        self._stop_at = time.monotonic() + self.minutes * 60
+        done = 0
+        for board in self._todays_boards(date.today()):
+            try:
+                data = self._ask("POST", f"{self._api(board)}/jobs", json={
+                    "appliedFacets": {}, "limit": self.PAGE, "offset": 0,
+                    "searchText": self.query,
+                })
+            except RateLimited:
+                break
+            except Exception as exc:  # noqa: BLE001 - one employer must not stop the rest
+                log.warning("%s: %s failed: %s", self.name, board, exc)
+                self.failures.append(self.boards[board])
+                continue
+            done += 1
+            yield from self._convert(board, data.get("jobPostings") or [])
+        log.info("%s: read %d of %d employers", self.name, done, len(self.boards))
+        if not done and not self.failures:
+            raise RuntimeError("rate limited before the first employer")
+        # Reading the texts comes later in the run and gets its own, shorter time.
+        self._stop_at = 0.0
+
+    def _convert(self, board: str, rows: list[dict]) -> Iterator[Opportunity]:
+        host, site = board.split("/")
+        for row in rows:
+            path, title = row.get("externalPath"), row.get("title")
+            if not path or not title:
+                continue
+            location = self._location(row.get("locationsText") or "", path)
+            yield Opportunity(
+                source=self.name,
+                kind=guess_kind(title),
+                title=title,
+                org=self.boards[board],
+                url=f"https://{host}.myworkdayjobs.com/{site}{path}",
+                location_raw=location,
+                remote=guess_remote(location),
+            )
 
     @staticmethod
     def _location(text: str, path: str) -> str:
@@ -146,10 +198,13 @@ class Workday(MultiSource):
         return parts[2].replace("-", " ") if len(parts) > 3 else ""
 
     def read(self, opp: Opportunity) -> str:
+        with self._lock:
+            if not self._stop_at:
+                self._stop_at = time.monotonic() + self.minutes * 60 / 2
         host, site, path = re.match(
             r"https://([^/]+)\.myworkdayjobs\.com/([^/]+)(/.*)", str(opp.url)
         ).groups()
-        info = self._get_json(f"{self._api(f'{host}/{site}')}{path}")["jobPostingInfo"]
+        info = self._ask("GET", f"{self._api(f'{host}/{site}')}{path}")["jobPostingInfo"]
         return clean(info.get("jobDescription") or "")
 
 

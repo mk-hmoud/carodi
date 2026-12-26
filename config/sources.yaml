@@ -538,71 +538,22 @@ sources:
     enabled: true
     params:
       name: workday
-      queries: [software intern, graduate software engineer]
-      pages: 2
+      # Workday answers a server about five requests and then refuses, so this is
+      # a short list, half of it read each day. Chosen on 2026-12-26 as the ones
+      # with the most suitable roles that Simplify's lists do not already carry.
+      query: software intern
+      per_day: 5
       boards:
-        ag.wd3/Airbus: Airbus
-        analogdevices.wd1/External: Analog Devices
-        asml.wd3/ASMLEXT1: ASML
-        astrazeneca.wd3/Careers: AstraZeneca
-        autodesk.wd1/Ext: Autodesk
-        aveva.wd3/AVEVA_careers: AVEVA
-        barclays.wd3/External_Career_Site_Barclays: Barclays
-        blackrock.wd1/BlackRock_Professional: BlackRock
-        bpinternational.wd3/bpEarlyCareers: BP
-        broadcom.wd1/External_Career: Broadcom
-        cadence.wd1/External_Careers: Cadence Design Systems
-        cisco.wd5/Cisco_Careers: Cisco
-        citi.wd5/2: Citi
-        clearwateranalytics.wd1/Clearwater_Analytics_Careers: Clearwater Analytics
-        criteo.wd3/Criteo_Career_Site: Criteo
-        crowdstrike.wd5/crowdstrikecareers: CrowdStrike
-        db.wd3/DBWebsite: Deutsche Bank
-        equinix.wd1/External: Equinix
-        expedia.wd108/search: Expedia
-        globalfoundries.wd1/External: GlobalFoundries
-        gresearch.wd103/G-Research: G-Research
-        gsk.wd5/GSKCareers: GSK
-        hitachi.wd1/hitachi: Hitachi
-        hp.wd5/externalcareersite: HP
-        hpe.wd5/jobsathpe: Hewlett Packard Enterprise
-        ing.wd3/ICSGBLCOR: ING
-        intel.wd1/External: Intel
-        jj.wd5/JJ: Johnson & Johnson
-        kainos.wd3/kainos: Kainos
-        kone.wd3/Careers: KONE
-        lbg.wd3/LBG_Careers: Lloyds Banking Group
-        lbg.wd3/Undergraduate_careers: Lloyds Banking Group
-        logitech.wd5/Logitech: Logitech
-        lseg.wd3/Careers: London Stock Exchange Group
-        lseg.wd3/Graduate_Careers: London Stock Exchange Group
-        maersk.wd3/Maersk_Careers: Maersk
-        marvell.wd1/MarvellCareers: Marvell
-        mastercard.wd1/CorporateCareers: Mastercard
-        micron.wd1/External: Micron
-        mmc.wd1/MMC: Marsh McLennan
         motorolasolutions.wd5/Careers: Motorola Solutions
-        novartis.wd3/Novartis_Careers: Novartis
-        nvidia.wd5/NVIDIAExternalCareerSite: NVIDIA
-        paypal.wd1/jobs: PayPal
-        philips.wd3/jobs-and-careers: Philips
-        rbc.wd3/rbcglobal1: Royal Bank of Canada
-        rbs.wd3/rbs: NatWest
-        redhat.wd5/jobs: Red Hat
-        relx.wd3/relx: RELX
-        roche.wd3/roche-ext: Roche
-        salesforce.wd12/External_Career_Site: Salesforce
-        sanofi.wd3/SanofiCareers: Sanofi
-        sec.wd3/Samsung_Careers: Samsung
-        semtech.wd1/SemtechCareers: Semtech
-        shell.wd3/ShellCareers: Shell
-        snapchat.wd1/snap: Snap
-        sonyglobal.wd1/SonyGlobalCareers: Sony
         thales.wd3/Careers: Thales
-        thomsonreuters.wd5/External_Career_Site: Thomson Reuters
+        hpe.wd5/jobsathpe: Hewlett Packard Enterprise
+        nvidia.wd5/NVIDIAExternalCareerSite: NVIDIA
+        cisco.wd5/Cisco_Careers: Cisco
+        analogdevices.wd1/External: Analog Devices
+        lseg.wd3/Careers: London Stock Exchange Group
+        db.wd3/DBWebsite: Deutsche Bank
         visa.wd5/Visa: Visa
-        visa.wd5/Visa_Early_Careers: Visa
-        workday.wd5/Workday: Workday
+        snapchat.wd1/snap: Snap
 
   # CERN is here on purpose as an absence: its staff and graduate posts require
   # the nationality of a member state. Its open summer programme is in

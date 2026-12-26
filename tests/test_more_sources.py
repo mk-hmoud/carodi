@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 
 from carodi.config import Config
@@ -287,3 +288,65 @@ def test_a_call_outlives_its_days_on_the_feed_but_a_job_does_not(store):
     assert titles(0) == {"Software Engineer", "Dated", "Undated"}
     assert titles(5) == {"Dated", "Undated"}
     assert titles(20) == {"Dated"}
+
+
+# -- Workday's rate limit --------------------------------------------------
+
+
+@pytest.fixture
+def workday(monkeypatch):
+    """Workday against a fake clock and a server that allows `allowed` requests."""
+    clock = {"now": 1000.0, "allowed": 99, "asked": []}
+    monkeypatch.setattr(boards.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(boards.time, "sleep",
+                        lambda s: clock.__setitem__("now", clock["now"] + s))
+
+    def answer(request):
+        clock["asked"].append(request.url.host.split(".")[0])
+        if len(clock["asked"]) > clock["allowed"]:
+            return httpx.Response(429)
+        return httpx.Response(200, json={
+            "jobPostings": [{"title": "Intern", "externalPath": "/job/Munich/x"}],
+            "jobPostingInfo": {"jobDescription": "<p>Hi</p>"}})
+
+    src = boards.Workday({f"t{i}.wd1/s": f"Org {i}" for i in range(10)}, pause=10, minutes=1)
+    monkeypatch.setattr(src, "_client",
+                        lambda: httpx.Client(transport=httpx.MockTransport(answer)))
+    return src, clock
+
+
+def test_workday_takes_turns_and_keeps_to_its_time(workday):
+    src, clock = workday
+    assert len(list(src.fetch())) == 5
+    assert clock["now"] <= 1000 + 60
+    first = src._todays_boards(date(2026, 12, 27))
+    second = src._todays_boards(date(2026, 12, 28))
+    assert set(first) | set(second) == set(src.boards)
+
+
+def test_the_shipped_workday_list_is_seen_every_two_days():
+    entry = next(e for e in Config.load(CONFIG_DIR).sources if e["type"] == "workday")
+    params = entry["params"]
+    assert len(params["boards"]) <= 2 * params["per_day"]
+
+
+def test_workday_gives_up_politely_and_keeps_what_it_has(workday):
+    src, clock = workday
+    src.minutes, src.per_day = 60, 10
+    clock["allowed"] = 4
+    assert len(list(src.fetch())) == 4
+    assert len(clock["asked"]) == 7  # three refusals, then no more
+    assert src.failures == []
+
+
+def test_workday_refused_outright_is_reported(workday):
+    src, clock = workday
+    clock["allowed"] = 0
+    with pytest.raises(RuntimeError):
+        list(src.fetch())
+
+
+def test_workday_reads_text_after_listing(workday):
+    src, _ = workday
+    [first, *_] = src.fetch()
+    assert src.read(first) == "Hi"
