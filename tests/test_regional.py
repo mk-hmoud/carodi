@@ -124,3 +124,10 @@ def test_a_rate_limit_is_waited_out_once(monkeypatch):
         with pytest.raises(httpx.HTTPStatusError):
             src._get_json("https://e.com")
     assert naps == [30]
+
+
+@pytest.mark.parametrize("title", [
+    "Backend Software Engineer - Saudi National", "Software Engineer (Tamheer Program)"])
+def test_jobs_reserved_for_citizens_are_dropped(rules, title):
+    o = Opportunity(source="t", org="X", url="https://e.com", title=title, countries=["SA"])
+    assert "excluded phrase" in rules.reject(o)

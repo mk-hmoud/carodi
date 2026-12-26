@@ -111,6 +111,18 @@ hard_filters:
     - active clearance
     - polygraph
     - national of a cern member
+    # Gulf jobs and training schemes reserved for citizens.
+    - saudi national
+    - saudi nationals
+    - uae national
+    - uae nationals
+    - emirati national
+    - emirati nationals
+    - qatari nationals
+    - kuwaiti nationals
+    - bahraini nationals
+    - tamheer
+    - cooperative training
 
   # Checked only when the role is in the US. Elsewhere these words are
   # export-control boilerplate, not a requirement.

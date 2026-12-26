@@ -837,8 +837,9 @@ sources:
   # -- Middle East and Türkiye ---------------------------------------------
   # Bayt, GulfTalent, Naukrigulf and Wuzzuf block programs, and Akhtaboot's
   # robots.txt asks them to stay away, so they are not here.
+  # Off: works from a home connection, but Cloudflare turns the server away.
   - type: for9a
-    enabled: true
+    enabled: false
     params:
       name: for9a
 

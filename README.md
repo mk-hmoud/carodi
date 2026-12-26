@@ -101,7 +101,7 @@ Many boards need no Python at all: `rss` and `json_board` are config-driven.
 | Company hiring systems | `greenhouse` `lever` `ashby` `workday` `smartrecruiters` `workable` `recruitee` `personio` `teamtailor` `amazon` |
 | Job boards and lists | `rss` `json_board` `himalayas` `simplify` `hn_whoishiring` |
 | Public employment services | `eures` `jobtech` `arbeitsagentur` `gov_json` |
-| Middle East and Türkiye | `for9a` (scholarships) `techcareer` `youthall` |
+| Middle East and Türkiye | `for9a` (scholarships; off, it blocks servers) `techcareer` `youthall` |
 | Not jobs | `deadlines` (your calendar) `opportunity_blogs` (scholarships, fellowships, exchanges, competitions) `devpost` (hackathons) |
 
 Some hiring systems list jobs without their text. Those sources also have a
