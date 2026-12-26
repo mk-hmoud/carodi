@@ -127,7 +127,9 @@ class Lever(MultiSource):
                 url=job["hostedUrl"],
                 location_raw=location,
                 remote=remote,
-                description=strip_html(job.get("descriptionPlain") or job.get("description", ""))[:MAX_DESCRIPTION],
+                description=strip_html(
+                    job.get("descriptionPlain") or job.get("description", "")
+                )[:MAX_DESCRIPTION],
                 posted_at=datetime.fromtimestamp(ts / 1000) if ts else None,
                 tags=[v for v in (cats.get("team"), cats.get("commitment")) if v],
             )

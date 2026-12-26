@@ -359,7 +359,9 @@ class Himalayas(Source):
             url=url,
             location_raw=", ".join(restrictions) or "Remote",
             remote=Remote.REMOTE,
-            description=strip_html(job.get("description") or job.get("excerpt") or "")[:MAX_DESCRIPTION],
+            description=strip_html(
+                job.get("description") or job.get("excerpt") or ""
+            )[:MAX_DESCRIPTION],
             posted_at=_from_epoch(job.get("pubDate")),
             tags=[s for s in (job.get("seniority") or []) if isinstance(s, str)],
         )
