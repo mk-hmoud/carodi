@@ -156,6 +156,7 @@ class Workday(MultiSource):
 @register("workable")
 class Workable(MultiSource):
     API = "https://apply.workable.com/api/v1/widget/accounts/{board}?details=true"
+    workers = 2  # one host serves every company, and it counts requests
 
     def __init__(self, boards: list[str], name: str = "workable"):
         self.name = name

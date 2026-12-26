@@ -108,6 +108,14 @@ sources:
     params:
       name: greenhouse
       boards:
+        # Middle East and Türkiye
+        - binance
+        - bybit
+        - careem
+        - dreamgames
+        - rollic
+        - sezzle
+        - tamara
         - affirm
         - airbnb
         - akqa
@@ -240,6 +248,12 @@ sources:
     params:
       name: lever
       boards:
+        # Middle East and Türkiye
+        - commencis
+        - dreamgames
+        - iyzico
+        - loopgames
+        - picus
         - pigment
         - trendyol
         # Added 2026-12-26: hiring engineers in Europe on that day.
@@ -263,6 +277,11 @@ sources:
     params:
       name: ashby
       boards:
+        # Middle East and Türkiye
+        - appnation
+        - codeway
+        - thndr
+        - ziina
         - ramp
         - linear
         - posthog
@@ -467,6 +486,8 @@ sources:
     params:
       name: himalayas
       pages: 5
+      # Remote roles open to people living where you do, or could easily.
+      countries: [CY, JO, TR, AE, SA, QA]
 
   # -- feeds --------------------------------------------------------------
   # Arbeitnow runs a separate UK instance on the same schema. GB is your
@@ -593,6 +614,9 @@ sources:
       queries: [software, graduate engineer]
       pages: 1
       boards:
+        # Middle East and Türkiye
+        - Almosafer
+        - Seera
         - AJBell1
         - ASOS
         - ASSYSTEM
@@ -632,6 +656,10 @@ sources:
     params:
       name: workable
       boards:
+        # Middle East and Türkiye
+        - foodics
+        - lucidya
+        - salla
         - aegiq
         - capula-investment-management-ltd
         - civica-uk-ltd-1
@@ -675,7 +703,7 @@ sources:
     enabled: true
     params:
       name: recruitee
-      boards: [bunq, channable, studytube, vandebron]
+      boards: [bunq, channable, studytube, unifonic, vandebron]
 
   - type: personio
     enabled: true
@@ -695,6 +723,10 @@ sources:
     params:
       name: teamtailor
       boards:
+        # Middle East and Türkiye
+        dubizzle: Dubizzle
+        propertyfinder: Property Finder
+        tappayments: Tap Payments
         anyfin: Anyfin
         detectify: Detectify
         flower: Flower
@@ -801,3 +833,22 @@ sources:
     params:
       name: devpost
       pages: 4
+
+  # -- Middle East and Türkiye ---------------------------------------------
+  # Bayt, GulfTalent, Naukrigulf and Wuzzuf block programs, and Akhtaboot's
+  # robots.txt asks them to stay away, so they are not here.
+  - type: for9a
+    enabled: true
+    params:
+      name: for9a
+
+  - type: techcareer
+    enabled: true
+    params:
+      name: techcareer
+
+  - type: youthall
+    enabled: true
+    params:
+      name: youthall
+      pages: 3

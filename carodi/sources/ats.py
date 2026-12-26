@@ -43,7 +43,7 @@ def guess_remote(location: str) -> Remote:
 #: Whole-word only. A substring test classifies "International Sales Manager"
 #: as an internship, and no amount of excluding "internal" fixes that.
 _INTERN_RE = re.compile(
-    r"\b(intern|interns|internship|internships|stagiaires?)\b|^stage\b", re.IGNORECASE
+    r"\b(intern|interns|internship|internships|stagiaires?|staj|stajı|stajyer|stajyeri)\b|^stage\b", re.IGNORECASE
 )
 _FELLOW_RE = re.compile(r"\b(fellow|fellows|fellowship|fellowships)\b", re.IGNORECASE)
 

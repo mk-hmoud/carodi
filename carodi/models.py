@@ -45,9 +45,18 @@ _ORG_NOISE = re.compile(
 )
 
 
+def fold(text: str) -> str:
+    """casefold(), without splitting Turkish words.
+
+    Python folds "İ" to an i plus a combining dot, so "İstanbul" would match
+    neither "istanbul" nor, once punctuation goes, even one word.
+    """
+    return text.casefold().replace("\u0307", "")
+
+
 def slug(text: str) -> str:
     """Aggressively normalize a string for comparison and hashing."""
-    text = _PUNCT.sub(" ", text.casefold())
+    text = _PUNCT.sub(" ", fold(text))
     return _WS.sub(" ", text).strip()
 
 
@@ -124,9 +133,9 @@ class Opportunity(BaseModel):
         """
         return _WS.sub(
             " ",
-            " ".join(
+            fold(" ".join(
                 [self.title, self.org, self.location_raw, self.description, *self.tags]
-            ).casefold(),
+            )),
         ).strip()
 
     def title_haystack(self) -> str:
@@ -136,4 +145,4 @@ class Opportunity(BaseModel):
         'is this even my field?' check against the full text passes almost
         everything. The title is the honest signal.
         """
-        return _WS.sub(" ", " ".join([self.title, *self.tags]).casefold()).strip()
+        return _WS.sub(" ", fold(" ".join([self.title, *self.tags]))).strip()

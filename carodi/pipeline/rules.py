@@ -24,7 +24,8 @@ from carodi.pipeline.matching import find_phrase, matches, normalize_text
 
 #: Titles that state the level outright, whatever a model made of the body.
 _EARLY_CAREER = re.compile(
-    r"\b(junior|jr|graduate|grad|trainee|traineeship|entry[- ]level|early careers?|intern|interns|internship"
+    r"\b(junior|jr|graduate|grad|trainee|traineeship|entry[- ]level|early careers?|yeni mezun|staj|stajyer|intern"
+    r"|interns|internship"
     r"|stagiaire|débutant)\b",
     re.IGNORECASE,
 )
@@ -56,6 +57,9 @@ def country_codes(values: list, field: str) -> set[str]:
         codes.add(str(value).upper())
     return codes
 
+
+#: "Bachelor's, Master's and PhD Scholarships" are for you as well.
+_GRADUATE_LEVEL = re.compile(r"\b(?:master|msc|phd|doctoral|postgraduate)")
 
 #: Fewer days than this is not enough to write an application.
 _MIN_DAYS_LEFT = 3
@@ -459,7 +463,8 @@ class Rules:
         title = normalize_text(opp.title)
         if hit := find_phrase(title, self.call_other_nationality):
             return f"looks limited to others ({hit})"
-        if hit := find_phrase(title, self.call_other_level):
+        hit = find_phrase(title, self.call_other_level)
+        if hit and not _GRADUATE_LEVEL.search(title):
             return f"not your level ({hit})"
         if opp.kind is Kind.HACKATHON:
             if opp.remote is not Remote.REMOTE and not self.targets & set(opp.countries):

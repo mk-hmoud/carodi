@@ -8,6 +8,7 @@ source" to a single file plus a config entry.
 from __future__ import annotations
 
 import logging
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -58,6 +59,9 @@ class Source(ABC):
     #: Human-readable instance name, e.g. "greenhouse:monzo". Appears in the digest.
     name: str
 
+    #: Set once a server has told this source to slow down.
+    throttled: bool = False
+
     @abstractmethod
     def fetch(self) -> Iterable[Opportunity]:
         """Yield opportunities. May raise; the runner isolates failures per source."""
@@ -74,6 +78,13 @@ class Source(ABC):
     def _get_json(self, url: str, **kwargs: Any) -> Any:
         with self._client() as c:
             r = c.get(url, **kwargs)
+            if r.status_code == 429 and not self.throttled:
+                # Asked to slow down. Do so once per run: waiting for each of fifty
+                # companies on a host that has shut us out would stall everything.
+                self.throttled = True
+                wait = r.headers.get("retry-after", "")
+                time.sleep(min(int(wait), 30) if wait.isdigit() else 10)
+                r = c.get(url, **kwargs)
             r.raise_for_status()
             return r.json()
 

@@ -320,8 +320,12 @@ class Himalayas(Source):
 
     API = "https://himalayas.app/jobs/api"
 
-    def __init__(self, name: str = "himalayas", pages: int = 5, per_page: int = 20):
+    def __init__(self, name: str = "himalayas", pages: int = 5, per_page: int = 20,
+                 countries: list[str] | None = None, query: str = "software"):
         self.name = name
+        #: Also search for roles open to people living in these countries.
+        self.countries = countries or []
+        self.query = query
         # The API caps a page at 20 following its own performance work.
         self.per_page = min(per_page, 20)
         self.pages = pages
@@ -339,6 +343,13 @@ class Himalayas(Source):
             if not jobs:
                 return
             for job in jobs:
+                if opp := self._to_opportunity(job):
+                    yield opp
+        for country in self.countries:
+            data = self._get_json(
+                f"{self.API}/search", params={"country": country, "q": self.query}
+            )
+            for job in data.get("jobs") or []:
                 if opp := self._to_opportunity(job):
                     yield opp
 
@@ -365,6 +376,12 @@ class Himalayas(Source):
             posted_at=_from_epoch(job.get("pubDate")),
             tags=[s for s in (job.get("seniority") or []) if isinstance(s, str)],
         )
+        if len(restrictions) > 6:
+            # Some list a hundred countries, which is no way to fill a card.
+            from carodi.pipeline.geo import detect_countries
+
+            opp.countries = detect_countries("; ".join(restrictions))
+            opp.location_raw = f"Remote, open to {len(restrictions)} countries"
         # Handed to the rules rather than acted on here: a source reports, it
         # does not decide. See Rules._score_timezone.
         if offsets:

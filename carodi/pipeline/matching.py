@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
+from carodi.models import fold
+
 _WS = re.compile(r"\s+")
 
 # Treat only alphanumerics as "inside a word", so 'c++' matches at the end of a
@@ -21,7 +23,7 @@ _RIGHT = r"(?![a-z0-9])"
 
 def normalize_text(text: str) -> str:
     """Lowercase and collapse whitespace, preserving punctuation."""
-    return _WS.sub(" ", (text or "").casefold()).strip()
+    return _WS.sub(" ", fold(text or "")).strip()
 
 
 @lru_cache(maxsize=2048)

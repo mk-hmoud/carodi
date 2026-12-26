@@ -86,6 +86,11 @@ hard_filters:
     - apprentissage
     # Functions that are not yours. must_any should catch these now, but a
     # title like "Sales Engineer" carries a field word by accident.
+    - kıdemli                   # Turkish: senior, manager, sales, marketing
+    - müdürü
+    - yöneticisi
+    - satış
+    - pazarlama
     - sales
     - marketing
     - recruiter
@@ -138,6 +143,11 @@ keywords:
     - frontend
     - front end
     - full stack
+    - full-stack
+    - back-end
+    - front-end
+    - reliability engineer
+    - data scientist
     - fullstack
     - platform engineer
     - infrastructure engineer
@@ -171,6 +181,11 @@ keywords:
     - ai engineer
     - robotics engineer
     - computer vision
+    - yazılım                   # Turkish: software
+    - yazılımcı
+    - geliştirici
+    - gömülü
+    - bilgisayar mühendisi
     - développeur
     - développeuse
     - ingénieur logiciel
@@ -248,7 +263,7 @@ open_calls:
   # Posts that are not something to apply to.
   not_openings: [top 5, top 10, top 15, top 20, "top 10+", "top 15+", "top 20+", new scholarships,
                  documents required, application guide, meet the, job opportunities,
-                 online courses, how to, checklist, tips]
+                 online courses, online course, how to, checklist, tips]
   # Held back, not deleted: see /held.
   other_level: [undergraduate, undergrad, bachelor, "bachelor's", high school, secondary school,
                 postdoctoral, postdoc, faculty, mba, executive]
@@ -315,12 +330,12 @@ scoring:
     # reachable, but not the stated goal. These are guesses about your
     # preference rather than facts about the countries -- if you would take
     # Dubai over Warsaw, or vice versa, say so and these should move.
-    TR: 3
-    AE: 3
-    SA: 2
-    QA: 2
-    KW: 2
-    BH: 2
+    TR: 5
+    AE: 5
+    SA: 4
+    QA: 4
+    KW: 3
+    BH: 3
     AU: 3
     NZ: 2
     SG: 3
