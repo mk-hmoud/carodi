@@ -19,6 +19,11 @@ def _setup_logging(verbose: bool) -> None:
         format="%(levelname)-7s %(name)s: %(message)s",
         stream=sys.stderr,
     )
+    # httpx logs every request URL at INFO, and Telegram puts the bot token in
+    # the URL path -- so by default the token lands in the journal. Applies
+    # under --verbose too.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def _sink(args: argparse.Namespace, config: Config):
@@ -58,7 +63,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         # A dry run persists nothing, so the store has nothing to read back;
         # a real run must send everything still undelivered, not merely what
         # this run happened to discover.
-        items = result.new[:limit] if args.dry_run else store.undelivered(limit)
+        if args.dry_run:
+            curated = [o for o in result.new if o.curated]
+            items = curated + [o for o in result.new if not o.curated][:limit]
+        else:
+            items = store.undelivered(limit)
         sink.deliver(items, store.accountability(), result.source_errors)
 
         if not args.dry_run:
@@ -394,9 +403,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_run = sub.add_parser("run", help="run the funnel and deliver a digest")
-    p_run.add_argument("--dry-run", action="store_true", help="no DB writes, print to console")
+    p_run.add_argument("--dry-run", action="store_true", help="record no matches, print to console")
     p_run.add_argument("--console", action="store_true", help="write to console but still record")
-    p_run.add_argument("--limit", type=int, default=0, help="max items in the digest")
+    p_run.add_argument("--limit", type=int, default=0, help="max matches in the digest (deadline alerts are always sent)")
     p_run.add_argument("--explain", action="store_true", help="print rejection breakdown")
     p_run.set_defaults(func=cmd_run)
 

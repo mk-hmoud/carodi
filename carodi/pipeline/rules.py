@@ -137,7 +137,10 @@ class Rules:
         # way -- a scholarship's "location" is where you would study, not
         # where you must already be, and its title says "Erasmus Mundus",
         # not "backend engineer".
-        if opp.kind in (Kind.SCHOLARSHIP, Kind.FELLOWSHIP):
+        #
+        # Keyed on curated, not on kind: a scraped "Research Fellow, Nursing"
+        # is a fellowship too, and a hand-written internship reminder is not.
+        if opp.curated:
             return None
 
         hay = opp.haystack()
@@ -337,7 +340,7 @@ class Rules:
 
         # Curated entries are exempt from the score threshold as well: you
         # already decided they matter by putting them in the calendar.
-        if opp.kind in (Kind.SCHOLARSHIP, Kind.FELLOWSHIP):
+        if opp.curated:
             return Verdict(passed=True, score=score, reasons=reasons)
 
         if score < self.threshold:

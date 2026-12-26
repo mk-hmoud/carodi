@@ -81,6 +81,10 @@ class Opportunity(BaseModel):
 
     tags: list[str] = Field(default_factory=list)
 
+    #: Hand-picked by you (the deadline calendar) rather than scraped. Curated
+    #: entries skip the filter and are never crowded out of the digest.
+    curated: bool = False
+
     # Filled by the enrichment stage; sources must not set these.
     enrichment: dict[str, object] = Field(default_factory=dict)
     score: float = 0.0

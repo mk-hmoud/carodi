@@ -1,6 +1,7 @@
 """The funnel.
 
-    sources -> dedupe -> geo -> sponsors -> rules -> store
+    sources -> exact dedupe -> geo -> sponsors -> eligibility
+            -> variant dedupe -> llm -> score -> store
 
 Every source is isolated: one board returning HTML instead of JSON logs a
 warning and the run continues. A funnel that dies because one of forty sources
@@ -18,7 +19,7 @@ from carodi.config import Config
 from carodi.enrichment import SponsorIndex
 from carodi.models import Opportunity
 from carodi.pipeline import geo
-from carodi.pipeline.dedupe import dedupe
+from carodi.pipeline.dedupe import merge_exact, merge_variants
 from carodi.pipeline.rules import Rules
 from carodi.sources import build
 from carodi.store import Store
@@ -108,32 +109,45 @@ class Funnel:
         raw = self.collect(result)
         result.fetched = len(raw)
 
-        merged = dedupe(raw)
+        merged = merge_exact(raw)
         result.after_dedupe = len(merged)
 
+        eligible: list[Opportunity] = []
         for opp in merged:
             geo.annotate(opp)
             self.sponsors.apply(opp)
+            if reason := self.rules.reject(opp):
+                result.rejections[reason] += 1
+            else:
+                eligible.append(opp)
 
+        # Variants are merged only among eligible roles, so a role you can take
+        # is never absorbed by one you cannot. Best first: merge_variants keeps
+        # the earlier item, and the LLM's per-run budget goes to the roles most
+        # likely to reach the digest.
+        eligible.sort(key=lambda o: self.rules.score(o)[0], reverse=True)
+
+        passed: list[Opportunity] = []
+        for opp in merge_variants(eligible):
             # The enricher runs inside evaluate(), after reject() and before
             # score() -- see Rules.evaluate for why that position matters.
             verdict = self.rules.evaluate(
                 opp, enrich=self.llm.enrich if self.llm else None
             )
-            # Recorded before the filter decides, on purpose: a company whose
-            # current openings are all senior is still a lead worth watching,
-            # and is exactly what `carodi discover` seeds from.
             if not verdict.passed:
                 result.rejections[verdict.rejected_by or "unknown"] += 1
                 continue
 
             opp.score = verdict.score
             opp.reasons = verdict.reasons
-            result.passed += 1
+            passed.append(opp)
+        result.passed = len(passed)
 
-            if dry_run:
-                result.new.append(opp)
-            elif self.store.upsert(opp):
+        # Written in one batch after the loop, never inside it. The first write
+        # opens a transaction, and the enricher then sleeps for minutes with it
+        # held -- long enough that a Triage tap fails with "database is locked".
+        for opp in passed:
+            if dry_run or self.store.upsert(opp):
                 result.new.append(opp)
 
         if self.llm is not None:
@@ -141,6 +155,8 @@ class Funnel:
             log.info("llm extraction: %s", result.llm_stats)
 
         if not dry_run:
+            # Every employer, passing or not: one whose current openings are all
+            # senior is still a lead, and is what `carodi discover` seeds from.
             result.orgs_seen = self.store.record_orgs(merged)
             self.store.commit()
 

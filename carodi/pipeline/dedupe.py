@@ -1,22 +1,53 @@
 """Collapse the same opportunity arriving from several sources.
 
-Two passes, cheap before expensive:
-  1. exact fingerprint (normalized org + title + location)
-  2. fuzzy title match within the same employer, which catches
+Two passes, run at different points of the funnel:
+  1. merge_exact    same normalized org + title + location. Safe on raw input.
+  2. merge_variants near-identical titles at one employer, which catches
      "Senior Backend Engineer" vs "Senior Backend Engineer (Remote)"
+
+The second pass must only see roles that already cleared hard eligibility.
+Before that rule existed, "Software Engineer I" in London was folded into
+"Senior Software Engineer" in San Francisco, which was then rejected -- taking
+the eligible role with it. For the same reason it refuses to merge across
+places or seniority levels: a duplicate line in the digest costs a second, a
+wrongly merged role is one you never hear about.
 """
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Iterable
 
 from rapidfuzz import fuzz
 
 from carodi.models import Opportunity, slug
+from carodi.pipeline.geo import uninformative_location
+
+#: Title words that make two postings different jobs however alike the rest is.
+#: Years are included: the 2026 and 2027 intakes are separate applications.
+_LEVEL_ALIASES = {
+    "sr": "senior", "jr": "junior", "grad": "graduate", "internship": "intern",
+    "interns": "intern", "1": "i", "2": "ii", "3": "iii", "4": "iv", "5": "v",
+}
+_LEVELS = frozenset(
+    {
+        "senior", "junior", "graduate", "intern", "staff", "principal", "lead", "head",
+        "director", "manager", "trainee", "entry", "mid", "i", "ii", "iii", "iv", "v",
+    }
+)
+_YEAR = re.compile(r"20\d\d")
+
+#: Title words that say nothing about which job it is.
+_TITLE_NOISE = frozenset({"remote", "hybrid", "onsite", "m", "w", "f", "d", "x"})
 
 
 def dedupe(items: Iterable[Opportunity], title_threshold: int = 90) -> list[Opportunity]:
+    """Both passes back to back, for input that needs no filtering in between."""
+    return merge_variants(merge_exact(items), title_threshold)
+
+
+def merge_exact(items: Iterable[Opportunity]) -> list[Opportunity]:
     by_fingerprint: dict[str, Opportunity] = {}
     for opp in items:
         existing = by_fingerprint.get(opp.fingerprint)
@@ -24,26 +55,54 @@ def dedupe(items: Iterable[Opportunity], title_threshold: int = 90) -> list[Oppo
             by_fingerprint[opp.fingerprint] = opp
         else:
             _merge(existing, opp)
+    return list(by_fingerprint.values())
 
+
+def merge_variants(items: Iterable[Opportunity], title_threshold: int = 90) -> list[Opportunity]:
+    """Fold title variants together. Earlier items win, so pass the best first."""
     by_org: dict[str, list[Opportunity]] = defaultdict(list)
-    for opp in by_fingerprint.values():
-        by_org[opp.org_key].append(opp)
-
     kept: list[Opportunity] = []
-    for group in by_org.values():
-        survivors: list[Opportunity] = []
-        for opp in group:
-            title = slug(opp.title)
-            match = next(
-                (s for s in survivors if fuzz.token_set_ratio(title, slug(s.title)) >= title_threshold),
-                None,
-            )
-            if match is None:
-                survivors.append(opp)
-            else:
-                _merge(match, opp)
-        kept.extend(survivors)
+    for opp in items:
+        survivors = by_org[opp.org_key]
+        match = next((s for s in survivors if _same_role(s, opp, title_threshold)), None)
+        if match is None:
+            survivors.append(opp)
+            kept.append(opp)
+        else:
+            _merge(match, opp)
     return kept
+
+
+def _same_role(a: Opportunity, b: Opportunity, threshold: int) -> bool:
+    if a.curated or b.curated:
+        return False  # each calendar entry is there because you put it there
+    if _levels(a.title) != _levels(b.title) or not _same_place(a, b):
+        return False
+    # token_sort, not token_set: token_set scores any subset at 100, so
+    # "Software Engineer" would match "Software Engineer, Payments".
+    return fuzz.token_sort_ratio(_title_core(a), _title_core(b)) >= threshold
+
+
+def _levels(title: str) -> set[str]:
+    words = {_LEVEL_ALIASES.get(w, w) for w in slug(title).split()}
+    return {w for w in words if w in _LEVELS or _YEAR.fullmatch(w)}
+
+
+def _title_core(opp: Opportunity) -> str:
+    """The title without work-arrangement words or a repeat of the location."""
+    noise = _TITLE_NOISE | set(slug(opp.location_raw).split())
+    words = [_LEVEL_ALIASES.get(w, w) for w in slug(opp.title).split()]
+    return " ".join(w for w in words if w not in noise) or " ".join(words)
+
+
+def _same_place(a: Opportunity, b: Opportunity) -> bool:
+    """True for "London" and "London, United Kingdom", not London and Leeds."""
+    if set(a.countries) != set(b.countries):
+        return False
+    if uninformative_location(a.location_raw) or uninformative_location(b.location_raw):
+        return True
+    x, y = set(slug(a.location_raw).split()), set(slug(b.location_raw).split())
+    return x <= y or y <= x
 
 
 def _merge(keep: Opportunity, drop: Opportunity) -> None:
@@ -60,6 +119,7 @@ def _merge(keep: Opportunity, drop: Opportunity) -> None:
     if not keep.location_raw:
         keep.location_raw = drop.location_raw
 
+    keep.curated = keep.curated or drop.curated
     keep.tags = sorted(set(keep.tags) | set(drop.tags))
 
     also = keep.enrichment.setdefault("also_seen_in", [])

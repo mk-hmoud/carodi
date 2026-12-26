@@ -4,7 +4,7 @@ A personal opportunity funnel. Pluggable sources in, one eligibility filter,
 one Telegram digest a day.
 
 ```
-sources ──► dedupe ──► geo ──► sponsors ──► rules ──► store ──► Telegram
+sources ──► geo ──► sponsors ──► rules ──► dedupe ──► store ──► Telegram
 ```
 
 The aggregation is not the point. Anyone can pull ten thousand postings; almost
@@ -22,7 +22,8 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/carodi run --dry-run --explain     # run the funnel, print to console
 ```
 
-`--dry-run` writes nothing and notifies nobody, so you can tune the profile
+`--dry-run` records no matches and notifies nobody (it does cache LLM
+extractions, which cost quota), so you can tune the profile
 freely. `--explain` prints why things were rejected, which is the actual
 tuning loop:
 

@@ -7,6 +7,8 @@ __pycache__/
 # Local state and secrets
 data/*.db
 data/*.db-journal
+data/*.db-wal
+data/*.db-shm
 .env
 
 # Sponsor registers are large and republished every few weeks. One dated

@@ -33,6 +33,7 @@ def to_opportunity(row: sqlite3.Row) -> Opportunity:
         countries=json.loads(row["countries"] or "[]"),
         remote=Remote(row["remote"]),
         deadline=date.fromisoformat(row["deadline"]) if row["deadline"] else None,
+        curated=bool(row["curated"]),
         score=row["score"] or 0.0,
         reasons=json.loads(row["reasons"] or "[]"),
         enrichment=json.loads(row["enrichment"] or "{}"),
@@ -57,7 +58,8 @@ CREATE TABLE IF NOT EXISTS opportunities (
     last_seen     TEXT NOT NULL,
     notified_at   TEXT,
     status        TEXT NOT NULL DEFAULT 'new',
-    note          TEXT
+    note          TEXT,
+    curated       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_status     ON opportunities(status);
 CREATE INDEX IF NOT EXISTS idx_notified   ON opportunities(notified_at);
@@ -121,6 +123,7 @@ CREATE TABLE IF NOT EXISTS llm_extractions (
 #: (table, column, full column definition)
 MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("llm_extractions", "schema_version", "schema_version INTEGER NOT NULL DEFAULT 1"),
+    ("opportunities", "curated", "curated INTEGER NOT NULL DEFAULT 0"),
 )
 
 #: Terminal states -- these never reappear in a digest.
@@ -131,8 +134,13 @@ class Store:
     def __init__(self, path: str | Path = "data/carodi.db"):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.path)
+        # The daily run and the bot are separate processes on one file. WAL lets
+        # each read while the other writes; the timeout makes a writer wait its
+        # turn rather than fail. WAL persists in the file, so this is a no-op
+        # after the first open.
+        self.conn = sqlite3.connect(self.path, timeout=30.0)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode = WAL")
         self.conn.executescript(SCHEMA)
         self._migrate()
         self.conn.commit()
@@ -177,14 +185,15 @@ class Store:
         self.conn.execute(
             """INSERT INTO opportunities (
                    fingerprint, source, kind, title, org, url, location_raw, countries,
-                   remote, deadline, score, reasons, enrichment, first_seen, last_seen)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   remote, deadline, score, reasons, enrichment, first_seen, last_seen,
+                   curated)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 opp.fingerprint, opp.source, str(opp.kind), opp.title, opp.org, str(opp.url),
                 opp.location_raw, json.dumps(opp.countries), str(opp.remote),
                 opp.deadline.isoformat() if opp.deadline else None,
                 opp.score, json.dumps(opp.reasons),
-                json.dumps(opp.enrichment, default=str), now, now,
+                json.dumps(opp.enrichment, default=str), now, now, int(opp.curated),
             ),
         )
         return True
@@ -227,7 +236,11 @@ class Store:
     # -- reading --------------------------------------------------------------
 
     def undelivered(self, limit: int = 25) -> list[Opportunity]:
-        """Everything stored but never sent, best first.
+        """Every pending deadline alert, then the best `limit` other matches.
+
+        Curated alerts sit outside the limit: they score far below a good job,
+        so ranking them together held them back until the deadline had passed.
+        Anything already past its deadline is left out.
 
         The digest must be built from this rather than from "what the funnel
         found this run". If a run stores matches and then fails before
@@ -235,12 +248,16 @@ class Store:
         those rows keep notified_at NULL but stop being newly-seen, so keying
         the digest off novelty would strand them forever.
         """
-        rows = self.conn.execute(
+        pending = (
             "SELECT * FROM opportunities WHERE notified_at IS NULL "
-            "ORDER BY score DESC, first_seen DESC LIMIT ?",
-            (limit,),
+            "AND (deadline IS NULL OR deadline >= ?) AND curated = ? "
+        )
+        today = date.today().isoformat()
+        curated = self.conn.execute(pending + "ORDER BY deadline", (today, 1)).fetchall()
+        ranked = self.conn.execute(
+            pending + "ORDER BY score DESC, first_seen DESC LIMIT ?", (today, 0, limit)
         ).fetchall()
-        return [to_opportunity(r) for r in rows]
+        return [to_opportunity(r) for r in (*curated, *ranked)]
 
     def accountability(self, days: int = 30) -> dict:
         """The uncomfortable numbers that go in the digest footer."""
@@ -349,6 +366,9 @@ class Store:
                 job_count, datetime.now().isoformat(timespec="seconds"),
             ),
         )
+        # Committed per probe: discovery sleeps between requests, and must not
+        # hold the write lock while it does.
+        self.conn.commit()
 
     def discovered(self, min_confidence: int = 0) -> list[sqlite3.Row]:
         return self.conn.execute(
@@ -389,6 +409,10 @@ class Store:
             (fingerprint, model, json.dumps(payload), schema_version,
              datetime.now().isoformat(timespec="seconds")),
         )
+        # Committed at once: the next call may sleep for seconds, and holding
+        # the write lock through that blocks the bot. It also means a crashed
+        # or dry run keeps the extractions it already spent quota on.
+        self.conn.commit()
 
     def count_extractions(self) -> int:
         return int(self.conn.execute("SELECT COUNT(*) FROM llm_extractions").fetchone()[0])

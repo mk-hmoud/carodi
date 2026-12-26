@@ -115,4 +115,6 @@ class TelegramSink(Sink):
                 r = client.post(API.format(token=self.token), json=payload)
                 if r.status_code >= 400:
                     log.error("telegram rejected message: %s %s", r.status_code, r.text[:300])
-                    r.raise_for_status()
+                    # Not raise_for_status(): its message quotes the request
+                    # URL, which contains the bot token.
+                    raise RuntimeError(f"telegram rejected the digest: HTTP {r.status_code}")

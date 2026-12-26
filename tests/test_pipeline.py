@@ -226,6 +226,7 @@ def test_curated_calendar_entries_bypass_keyword_and_geography_rules():
     rules = Rules(PROFILE)
     o = opp(
         kind=Kind.SCHOLARSHIP,
+        curated=True,
         title="Chevening Scholarships — closes in 30d",
         org="UK FCDO",
         location_raw="",
@@ -578,7 +579,7 @@ def test_undelivered_round_trips_every_field_the_digest_renders(tmp_path):
             location_raw="Austin, TX",
             countries=["US"],
             remote=Remote.HYBRID,
-            deadline=date(2026, 11, 4),
+            deadline=date.today() + timedelta(days=30),
         )
         original.score = 17.0
         original.reasons = ["+5 internship"]
@@ -591,7 +592,7 @@ def test_undelivered_round_trips_every_field_the_digest_renders(tmp_path):
         assert restored.kind is Kind.INTERNSHIP
         assert restored.remote is Remote.HYBRID
         assert restored.countries == ["US"]
-        assert restored.deadline == date(2026, 11, 4)
+        assert restored.deadline == date.today() + timedelta(days=30)
         assert restored.score == 17.0
         assert restored.reasons == ["+5 internship"]
         assert restored.enrichment["sponsor_relevant"] == ["GB"]

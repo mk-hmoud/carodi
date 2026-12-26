@@ -84,13 +84,17 @@ class Deadlines(Source):
                 # the title, so a changing number would make each day of the
                 # catch-up window look like a brand new alert and notify twice.
                 # The exact date still reaches you via the deadline field.
-                title=f"{entry['name']} — {threshold}d warning",
+                # The year is there for the same reason in reverse: without it
+                # next year's alert is a fingerprint already marked delivered,
+                # and a recurring entry would only ever fire once.
+                title=f"{entry['name']} — {threshold}d warning ({deadline.year})",
                 org=entry.get("org", entry["name"]),
                 url=entry["url"],
                 location_raw=", ".join(entry.get("countries", [])),
                 countries=[c.upper() for c in entry.get("countries", [])],
                 description=entry.get("notes", ""),
                 deadline=deadline,
+                curated=True,
                 tags=["deadline", *entry.get("tags", [])],
             )
 
